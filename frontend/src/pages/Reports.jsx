@@ -147,6 +147,19 @@ export default function Reports({ floors = [], lang }) {
             </div>
           )}
 
+          {report.summary_totals && (
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
+              {Object.entries(report.summary_totals).map(([k, v]) => (
+                <div key={k} className="rounded-xl bg-[#F5F5F7] p-3">
+                  <span className="text-[#6E6E73] capitalize">{k.replace(/_/g, ' ')}</span>
+                  <p className="text-base font-bold tabular-nums mt-0.5">
+                    {typeof v === 'number' && !k.includes('count') ? formatINR(v) : v}
+                  </p>
+                </div>
+              ))}
+            </div>
+          )}
+
           {Array.isArray(report.floors) && (
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse text-xs">
@@ -201,6 +214,72 @@ export default function Reports({ floors = [], lang }) {
                         <td className="py-2 px-3 text-right font-semibold">{formatINR(e.total_amount)}</td>
                         <td className="py-2 px-3 text-right text-emerald-700">{formatINR(e.paid_amount)}</td>
                         <td className="py-2 px-3 text-right text-red-600">{formatINR(e.pending_amount)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {Array.isArray(report.suppliers) && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#E5E5EA] text-[#6E6E73] uppercase">
+                    <th className="py-2 px-3">Supplier</th>
+                    <th className="py-2 px-3 text-right">Bills</th>
+                    <th className="py-2 px-3 text-right">Total Billed</th>
+                    <th className="py-2 px-3 text-right">Paid</th>
+                    <th className="py-2 px-3 text-right">Pending Balance</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F2F2F7] tabular-nums">
+                  {report.suppliers.length === 0 ? (
+                    <tr><td colSpan="5" className="py-6 text-center text-[#86868B]">No supplier records yet.</td></tr>
+                  ) : (
+                    report.suppliers.map((s, idx) => (
+                      <tr key={idx}>
+                        <td className="py-2 px-3 font-medium">{s.supplier_name}</td>
+                        <td className="py-2 px-3 text-right">{s.bill_count}</td>
+                        <td className="py-2 px-3 text-right font-semibold">{formatINR(s.total_amount)}</td>
+                        <td className="py-2 px-3 text-right text-emerald-700">{formatINR(s.paid_amount)}</td>
+                        <td className="py-2 px-3 text-right text-red-600">{formatINR(s.pending_amount)}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          )}
+
+          {Array.isArray(report.workers) && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-xs">
+                <thead>
+                  <tr className="border-b border-[#E5E5EA] text-[#6E6E73] uppercase">
+                    <th className="py-2 px-3">Worker</th>
+                    <th className="py-2 px-3">Work Type</th>
+                    <th className="py-2 px-3 text-right">Days</th>
+                    <th className="py-2 px-3 text-right">Earned</th>
+                    <th className="py-2 px-3 text-right">Advances</th>
+                    <th className="py-2 px-3 text-right">Total Paid</th>
+                    <th className="py-2 px-3 text-right">Pending</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#F2F2F7] tabular-nums">
+                  {report.workers.length === 0 ? (
+                    <tr><td colSpan="7" className="py-6 text-center text-[#86868B]">No labour records yet.</td></tr>
+                  ) : (
+                    report.workers.map((w) => (
+                      <tr key={w.id}>
+                        <td className="py-2 px-3 font-medium">{w.name}</td>
+                        <td className="py-2 px-3">{w.work_type}</td>
+                        <td className="py-2 px-3 text-right">{w.total_days}</td>
+                        <td className="py-2 px-3 text-right">{formatINR(w.total_earned)}</td>
+                        <td className="py-2 px-3 text-right text-[#AF52DE]">{formatINR(w.total_advances)}</td>
+                        <td className="py-2 px-3 text-right text-emerald-700">{formatINR(w.total_paid)}</td>
+                        <td className="py-2 px-3 text-right text-red-600">{formatINR(w.pending_balance)}</td>
                       </tr>
                     ))
                   )}

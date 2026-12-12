@@ -30,12 +30,17 @@ export function validateFileMagicBytes(buffer, mimeType) {
   return false;
 }
 
+function cleanEnv(val) {
+  const s = String(val || '').trim();
+  return s && s.toLowerCase() !== 'temp' ? s : '';
+}
+
 export function createStorageService({ billsDir } = {}) {
-  const accessKeyId = process.env.S3_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID;
-  const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY;
-  const endpoint = process.env.S3_ENDPOINT || process.env.AWS_ENDPOINT_URL_S3 || undefined;
-  const region = process.env.S3_REGION || process.env.AWS_REGION || 'auto';
-  const bucket = process.env.S3_BUCKET || (process.env.AWS_ENDPOINT_URL_S3 ? 'uploads' : '');
+  const accessKeyId = cleanEnv(process.env.S3_ACCESS_KEY_ID) || cleanEnv(process.env.AWS_ACCESS_KEY_ID);
+  const secretAccessKey = cleanEnv(process.env.S3_SECRET_ACCESS_KEY) || cleanEnv(process.env.AWS_SECRET_ACCESS_KEY);
+  const endpoint = cleanEnv(process.env.S3_ENDPOINT) || cleanEnv(process.env.AWS_ENDPOINT_URL_S3) || undefined;
+  const region = cleanEnv(process.env.S3_REGION) || cleanEnv(process.env.AWS_REGION) || 'auto';
+  const bucket = cleanEnv(process.env.S3_BUCKET) || (cleanEnv(process.env.AWS_ENDPOINT_URL_S3) ? 'uploads' : '');
 
   const provider =
     process.env.CLOUD_STORAGE_PROVIDER ||

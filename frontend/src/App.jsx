@@ -181,7 +181,7 @@ export default function App() {
 
       {activeTab === 'bills' && <Bills lang={lang} onDataChanged={refreshCore} />}
 
-      {activeTab === 'inventory' && <Inventory categories={categories} lang={lang} />}
+      {activeTab === 'inventory' && <Inventory categories={categories} floors={floors} lang={lang} />}
 
       {activeTab === 'labour' && <Labour floors={floors} lang={lang} onDataChanged={refreshCore} />}
 

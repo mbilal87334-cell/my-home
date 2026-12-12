@@ -5,7 +5,7 @@ import { formatINR, formatDateDisplay, todayISO } from '../utils/format';
 import { useLabel } from '../i18n/translations';
 import ConfirmModal from '../components/ConfirmModal';
 
-export default function Inventory({ categories, lang }) {
+export default function Inventory({ categories, floors = [], lang }) {
   const L = useLabel(lang);
   const [materials, setMaterials] = useState([]);
   const [movements, setMovements] = useState([]);
@@ -26,6 +26,7 @@ export default function Inventory({ categories, lang }) {
   const [usageForm, setUsageForm] = useState({
     movement_date: todayISO(),
     movement_type: 'usage',
+    floor_id: floors?.[0]?.id || 1,
     quantity: '',
     used_for_stage: '',
     notes: '',
@@ -193,6 +194,7 @@ export default function Inventory({ categories, lang }) {
                           setUsageForm({
                             movement_date: todayISO(),
                             movement_type: 'usage',
+                            floor_id: floors?.[0]?.id || 1,
                             quantity: '',
                             used_for_stage: '',
                             notes: '',
@@ -363,6 +365,18 @@ export default function Inventory({ categories, lang }) {
                     className="apple-input"
                   />
                 </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Floor Used On</label>
+                <select
+                  value={usageForm.floor_id}
+                  onChange={(e) => setUsageForm({ ...usageForm, floor_id: Number(e.target.value) })}
+                  className="apple-input"
+                >
+                  {floors.map((fl) => (
+                    <option key={fl.id} value={fl.id}>{fl.name_en}</option>
+                  ))}
+                </select>
               </div>
               <div>
                 <label className="block text-xs font-medium text-[#6E6E73] mb-1">Used For Stage / Work</label>
