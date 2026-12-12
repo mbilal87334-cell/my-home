@@ -50,7 +50,15 @@ test('Auth protection: unauthenticated requests blocked (401), admin registratio
     const unauthRes = await fetch(`${baseUrl}/api/dashboard`);
     assert.equal(unauthRes.status, 401);
 
-    // Health check is public
+    // Public ping & health checks are open
+    const pingRes = await fetch(`${baseUrl}/api/ping`);
+    assert.equal(pingRes.status, 200);
+    const ping = await pingRes.json();
+    assert.equal(ping.status, 'awake');
+
+    const headPing = await fetch(`${baseUrl}/api/ping`, { method: 'HEAD' });
+    assert.equal(headPing.status, 200);
+
     const health = await (await fetch(`${baseUrl}/api/health`)).json();
     assert.equal(health.status, 'ok');
 

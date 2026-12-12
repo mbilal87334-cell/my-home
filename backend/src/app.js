@@ -73,6 +73,16 @@ export async function createApp({
     legacyHeaders: false,
   });
 
+  // Lightweight zero-DB keep-alive ping for UptimeRobot (keeps Render awake without waking Neon Postgres)
+  app.get('/api/ping', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      status: 'awake',
+      service: 'My Dream Home – Construction Management System',
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   // Public health check for Render.com monitoring
   app.get('/api/health', async (_req, res) => {
     try {
