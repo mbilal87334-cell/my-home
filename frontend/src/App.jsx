@@ -1,9 +1,13 @@
 import { useEffect, useState, useCallback } from 'react';
 import Layout from './components/Layout';
+import OwnerLayout from './components/OwnerLayout';
 import ProjectModal from './components/ProjectModal';
 import AuthPage from './pages/AuthPage';
 import Projects from './pages/Projects';
 import Overview from './pages/Overview';
+import UsersAccess from './pages/admin/UsersAccess';
+import ProjectUpdates from './pages/admin/ProjectUpdates';
+import OwnerPortal from './pages/owner/OwnerPortal';
 import Dashboard from './pages/Dashboard';
 import Floors from './pages/Floors';
 import Expenses from './pages/Expenses';
@@ -20,14 +24,37 @@ import SettingsBackups from './pages/SettingsBackups';
 import { api, getActiveProjectId, setActiveProjectId, setAuthToken } from './services/api';
 import { currentMonthISO } from './utils/format';
 
+function detectInitialPortal() {
+  try {
+    return window.location.pathname.startsWith('/owner') ? 'owner' : 'admin';
+  } catch {
+    return 'admin';
+  }
+}
+
+function syncPortalUrl(targetPortal) {
+  try {
+    const desired = targetPortal === 'owner' ? '/owner' : '/admin';
+    if (!window.location.pathname.startsWith(desired)) {
+      window.history.replaceState({}, '', desired);
+    }
+  } catch {
+    // ignore history errors
+  }
+}
+
 export default function App() {
   const [authReady, setAuthReady] = useState(false);
   const [hasUsers, setHasUsers] = useState(true);
   const [user, setUser] = useState(null);
+  const [portalHint, setPortalHint] = useState(() => detectInitialPortal());
 
   const [activeProjectId, setActiveProjectIdState] = useState(() => getActiveProjectId());
   const [projects, setProjects] = useState([]);
   const [activeTab, setActiveTab] = useState('dashboard');
+  const [ownerTab, setOwnerTab] = useState('home');
+  const [unreadCount, setUnreadCount] = useState(0);
+
   const [lang, setLang] = useState('bi');
   const [selectedMonth, setSelectedMonth] = useState(currentMonthISO());
   const [floorFilterForExpenses, setFloorFilterForExpenses] = useState('');
@@ -62,6 +89,15 @@ export default function App() {
     checkSession();
   }, []);
 
+  const isOwnerRole = user?.role === 'HOUSE_OWNER' || user?.role === 'viewer';
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'admin';
+
+  // Enforce strict URL portal separation (/admin vs /owner) based on authenticated backend role
+  useEffect(() => {
+    if (!user) return;
+    syncPortalUrl(isOwnerRole ? 'owner' : 'admin');
+  }, [user, isOwnerRole]);
+
   const loadPortfolio = useCallback(async () => {
     if (!user) return [];
     const res = await api.getProjects({ archived: 'all' });
@@ -75,22 +111,32 @@ export default function App() {
     try {
       setLoadError('');
       const list = await loadPortfolio();
+      if (list.length === 0) {
+        setDashboard(null);
+        setAnalytics(null);
+        setFloors([]);
+        setLoadError('No construction project is assigned to your account yet. Contact your Super Admin.');
+        return;
+      }
+
       let targetId = getActiveProjectId();
-      if (list.length > 0 && !list.some((p) => Number(p.id) === Number(targetId))) {
+      if (!list.some((p) => Number(p.id) === Number(targetId))) {
         targetId = list[0].id;
         setActiveProjectId(targetId);
         setActiveProjectIdState(targetId);
       }
 
-      const [dashRes, catRes, anaRes] = await Promise.all([
+      const [dashRes, catRes, anaRes, notifRes] = await Promise.all([
         api.getDashboard(selectedMonth),
         api.getCategories(),
         api.getAnalytics(),
+        api.getNotifications().catch(() => ({ unread_count: 0 })),
       ]);
       setDashboard(dashRes);
       setCategories(catRes.categories || []);
       setFloors(catRes.floors || dashRes.floors || []);
       setAnalytics(anaRes);
+      setUnreadCount(notifRes?.unread_count || 0);
     } catch (err) {
       if (err.status === 401) {
         setUser(null);
@@ -112,7 +158,10 @@ export default function App() {
     setOpenAddExpenseSignal(false);
     setDashboard(null);
     setAnalytics(null);
-    if (openDashboard) setActiveTab('dashboard');
+    if (openDashboard) {
+      if (isOwnerRole) setOwnerTab('home');
+      else setActiveTab('dashboard');
+    }
   };
 
   const handleLogout = async () => {
@@ -124,13 +173,14 @@ export default function App() {
       setHasUsers(true);
       setDashboard(null);
       setProjects([]);
+      setUnreadCount(0);
     }
   };
 
   if (!authReady) {
     return (
       <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center text-sm text-[#6E6E73]">
-        Loading Multi-Home Construction ERP...
+        Loading Construction ERP Platform...
       </div>
     );
   }
@@ -139,22 +189,72 @@ export default function App() {
     return (
       <AuthPage
         hasUsers={hasUsers}
+        initialPortal={portalHint}
+        onSelectPortal={(next) => {
+          setPortalHint(next);
+          syncPortalUrl(next);
+        }}
         onAuthenticated={(u) => {
           setUser(u);
           setHasUsers(true);
           if (u?.preferred_lang) setLang(u.preferred_lang);
+          syncPortalUrl(u?.role === 'HOUSE_OWNER' ? 'owner' : 'admin');
         }}
       />
     );
   }
 
+  const activeProjectObj =
+    dashboard?.project || projects.find((p) => Number(p.id) === Number(activeProjectId)) || null;
+
+  // PORTAL B: DEDICATED HOUSE OWNER PORTAL (/owner)
+  if (isOwnerRole) {
+    return (
+      <OwnerLayout
+        activeTab={ownerTab}
+        onTabChange={setOwnerTab}
+        lang={lang}
+        onLangChange={setLang}
+        project={activeProjectObj}
+        projects={projects}
+        unreadCount={unreadCount}
+        onSelectProject={(id) => handleSelectProject(id, true)}
+        user={user}
+        onLogout={handleLogout}
+      >
+        {loadError && (
+          <div className="mb-4 rounded-2xl bg-red-50 border border-red-200 p-4 text-sm text-red-800 flex items-center justify-between gap-2">
+            <span>{loadError}</span>
+            <button
+              type="button"
+              onClick={refreshCore}
+              className="rounded-xl bg-red-600 px-3 py-1 text-xs font-medium text-white shrink-0"
+            >
+              Retry
+            </button>
+          </div>
+        )}
+
+        <OwnerPortal
+          key={`owner-${activeProjectId}`}
+          activeTab={ownerTab}
+          onNavigate={setOwnerTab}
+          dashboard={dashboard}
+          analytics={analytics}
+          user={user}
+          lang={lang}
+          onUserUpdated={setUser}
+          onNotificationsChanged={setUnreadCount}
+        />
+      </OwnerLayout>
+    );
+  }
+
+  // PORTAL A: ADMIN PORTAL (/admin)
   const handleQuickAddExpense = () => {
     setActiveTab('expenses');
     setOpenAddExpenseSignal(true);
   };
-
-  const activeProjectObj =
-    dashboard?.project || projects.find((p) => Number(p.id) === Number(activeProjectId)) || null;
 
   const nextCodeHint = `MDH-${String(Math.max(1, projects.length + 1)).padStart(4, '0')}`;
 
@@ -169,8 +269,9 @@ export default function App() {
       onLangChange={setLang}
       project={activeProjectObj}
       projects={projects}
+      unreadCount={unreadCount}
       onSelectProject={handleSelectProject}
-      onAddNewHouse={() => setQuickProjectModalOpen(true)}
+      onAddNewHouse={isSuperAdmin ? () => setQuickProjectModalOpen(true) : () => setActiveTab('projects')}
       user={user}
       onLogout={handleLogout}
       onQuickAddExpense={handleQuickAddExpense}
@@ -191,6 +292,7 @@ export default function App() {
       {activeTab === 'projects' && (
         <Projects
           activeProjectId={activeProjectId}
+          isSuperAdmin={isSuperAdmin}
           lang={lang}
           onSelectProject={handleSelectProject}
           onOpenOverview={() => setActiveTab('overview')}
@@ -209,6 +311,15 @@ export default function App() {
           lang={lang}
           onSelectProject={handleSelectProject}
           onManageProjects={() => setActiveTab('projects')}
+        />
+      )}
+
+      {activeTab === 'users' && isSuperAdmin && (
+        <UsersAccess
+          projects={projects}
+          currentUser={user}
+          lang={lang}
+          onPortfolioChanged={loadPortfolio}
         />
       )}
 
@@ -286,6 +397,10 @@ export default function App() {
 
       {activeTab === 'advisor' && <Advisor key={`adv-${activeProjectId}`} lang={lang} />}
 
+      {activeTab === 'updates' && (
+        <ProjectUpdates key={`upd-${activeProjectId}`} floors={floors} lang={lang} />
+      )}
+
       {activeTab === 'reports' && (
         <Reports key={`rep-${activeProjectId}`} floors={floors} lang={lang} />
       )}
@@ -301,16 +416,18 @@ export default function App() {
         />
       )}
 
-      <ProjectModal
-        open={quickProjectModalOpen}
-        editingProject={null}
-        nextCodeHint={nextCodeHint}
-        onClose={() => setQuickProjectModalOpen(false)}
-        onSaved={async (newId) => {
-          if (newId) handleSelectProject(newId, true);
-          await refreshCore();
-        }}
-      />
+      {isSuperAdmin && (
+        <ProjectModal
+          open={quickProjectModalOpen}
+          editingProject={null}
+          nextCodeHint={nextCodeHint}
+          onClose={() => setQuickProjectModalOpen(false)}
+          onSaved={async (newId) => {
+            if (newId) handleSelectProject(newId, true);
+            await refreshCore();
+          }}
+        />
+      )}
     </Layout>
   );
 }

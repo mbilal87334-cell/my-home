@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { requireAdminPortal } from '../middleware/auth.js';
 import { getDashboardSummary, getAnalyticsData } from '../services/financeService.js';
 import { runFinancialAdvisor } from '../services/advisorService.js';
 
@@ -59,7 +60,7 @@ export function createAnalyticsRouter(db) {
     res.json(data);
   });
 
-  router.get('/advisor', async (req, res) => {
+  router.get('/advisor', requireAdminPortal, async (req, res) => {
     const advice = await runFinancialAdvisor(db, req.projectId);
     res.json(advice);
   });

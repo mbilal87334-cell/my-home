@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { round2, writeAuditLog } from '../db/database.js';
+import { notifyProjectOwners, round2, writeAuditLog } from '../db/database.js';
 import { getProjectFloorOrThrow } from '../middleware/projectContext.js';
 import { computeExpenseAmounts } from '../services/financeService.js';
 
@@ -313,6 +313,18 @@ export function createExpensesRouter(db) {
         newData: created,
       });
 
+      if (calc.paid_amount > 0) {
+        await notifyProjectOwners(db, {
+          projectId: pid,
+          eventType: 'payment',
+          title: `Payment Recorded: ${created.item_name}`,
+          message: `Paid ₹${Number(calc.paid_amount).toLocaleString('en-IN')} towards ${created.item_name} (${created.floor_name_en}).`,
+          entityType: 'expense',
+          entityId: expenseId,
+          actorId: req.user?.id || null,
+        });
+      }
+
       res.status(201).json({ expense: created });
     } catch (err) {
       res.status(err.status || 400).json({ error: err.message });
@@ -509,6 +521,16 @@ export function createExpensesRouter(db) {
         action: 'CREATE',
         summary: `Recorded payment of ₹${addAmount.toLocaleString('en-IN')} on expense #${id} (${updated.payment_status})`,
         newData: updated,
+      });
+
+      await notifyProjectOwners(db, {
+        projectId: pid,
+        eventType: 'payment',
+        title: `Settlement Payment: ${existing.item_name}`,
+        message: `Paid ₹${addAmount.toLocaleString('en-IN')} via ${method}. Status: ${updated.payment_status}.`,
+        entityType: 'payment',
+        entityId: payIns.lastInsertId,
+        actorId: req.user?.id || null,
       });
 
       res.json({ expense: updated, payment_id: payIns.lastInsertId });

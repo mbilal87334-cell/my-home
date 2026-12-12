@@ -75,7 +75,7 @@ test('Auth protection: unauthenticated requests blocked (401), admin registratio
     assert.equal(regRes.status, 201);
     const regData = await regRes.json();
     assert.ok(regData.token);
-    assert.equal(regData.user.role, 'admin');
+    assert.equal(regData.user.role, 'SUPER_ADMIN');
 
     // Password is hashed in DB
     const dbUser = await ctx.db.get('SELECT password_hash FROM users WHERE email = $1', ['admin@dreamhome.test']);

@@ -568,11 +568,16 @@ export async function getAnalyticsData(db, projectId = 1) {
  * Individual project dashboards never pull from this endpoint.
  */
 export async function getGlobalProjectsOverview(db, user) {
-  const isAdmin = user?.role === 'admin';
-  const rows = isAdmin
+  const role = user?.role === 'admin' ? 'SUPER_ADMIN' : user?.role;
+  const isSuperAdmin = role === 'SUPER_ADMIN';
+  const rows = isSuperAdmin
     ? await db.all('SELECT * FROM projects WHERE is_deleted = FALSE ORDER BY id ASC')
     : await db.all(
-        'SELECT * FROM projects WHERE is_deleted = FALSE AND (owner_user_id = $1 OR owner_user_id IS NULL) ORDER BY id ASC',
+        `SELECT DISTINCT p.*
+         FROM projects p
+         LEFT JOIN project_assignments pa ON pa.project_id = p.id AND pa.user_id = $1
+         WHERE p.is_deleted = FALSE AND (p.owner_user_id = $1 OR pa.user_id IS NOT NULL)
+         ORDER BY p.id ASC`,
         [Number(user.id)]
       );
 

@@ -1,9 +1,10 @@
 import { Router } from 'express';
 import { createFullSnapshot, writeAuditLog } from '../db/database.js';
-import { requireAdmin } from '../middleware/auth.js';
+import { requireAdminPortal, requireSuperAdmin } from '../middleware/auth.js';
 
 export function createBackupsRouter(db) {
   const router = Router();
+  router.use(requireAdminPortal);
 
   router.get('/', async (req, res) => {
     const pid = req.projectId;
@@ -18,7 +19,7 @@ export function createBackupsRouter(db) {
     res.json({ backups });
   });
 
-  router.post('/', requireAdmin, async (req, res) => {
+  router.post('/', requireAdminPortal, async (req, res) => {
     try {
       const scope = req.body?.scope === 'global' ? null : req.projectId;
       const backup = await createFullSnapshot(db, {
@@ -63,7 +64,7 @@ export function createBackupsRouter(db) {
   });
 
   // Safe Restore: project-scoped snapshots restore ONLY that project; global snapshots restore all projects cleanly
-  router.post('/restore', requireAdmin, async (req, res) => {
+  router.post('/restore', requireSuperAdmin, async (req, res) => {
     try {
       let snapshot = req.body?.snapshot;
       if (!snapshot && req.body?.backup_id) {

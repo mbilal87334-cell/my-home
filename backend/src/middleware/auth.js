@@ -3,6 +3,13 @@ import crypto from 'node:crypto';
 
 const FALLBACK_DEV_SECRET = crypto.randomBytes(32).toString('hex');
 
+export function normalizeRole(role) {
+  const r = String(role || '').trim();
+  if (r === 'admin' || r === 'SUPER_ADMIN') return 'SUPER_ADMIN';
+  if (r === 'manager' || r === 'PROJECT_ADMIN') return 'PROJECT_ADMIN';
+  return 'HOUSE_OWNER';
+}
+
 export function getJwtSecret() {
   if (process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 16) {
     return process.env.JWT_SECRET;
@@ -18,7 +25,7 @@ export function signAuthToken(user) {
     {
       sub: user.id,
       email: user.email,
-      role: user.role,
+      role: normalizeRole(user.role),
       name: user.full_name,
     },
     getJwtSecret(),
@@ -56,7 +63,7 @@ export function requireAuth(db) {
       if (!user || !user.is_active) {
         return res.status(401).json({ error: 'Invalid or deactivated user session.' });
       }
-      req.user = user;
+      req.user = { ...user, role: normalizeRole(user.role) };
       next();
     } catch (_err) {
       return res.status(401).json({ error: 'Session expired or invalid token. Please log in again.' });
@@ -64,9 +71,32 @@ export function requireAuth(db) {
   };
 }
 
-export function requireAdmin(req, res, next) {
-  if (!req.user || req.user.role !== 'admin') {
-    return res.status(403).json({ error: 'Admin privileges required for this action.' });
+export function requireRoles(...allowedRoles) {
+  const set = new Set(allowedRoles.map(normalizeRole));
+  return (req, res, next) => {
+    const role = normalizeRole(req.user?.role);
+    if (!req.user || !set.has(role)) {
+      return res.status(403).json({
+        error: `Permission denied: requires ${allowedRoles.join(' or ')} access.`,
+      });
+    }
+    next();
+  };
+}
+
+export const requireSuperAdmin = requireRoles('SUPER_ADMIN');
+export const requireAdminPortal = requireRoles('SUPER_ADMIN', 'PROJECT_ADMIN');
+export const requireAdmin = requireAdminPortal;
+
+export function requireAdminWritesOnly(req, res, next) {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
   }
-  next();
+  const role = normalizeRole(req.user?.role);
+  if (role === 'SUPER_ADMIN' || role === 'PROJECT_ADMIN') {
+    return next();
+  }
+  return res.status(403).json({
+    error: 'Read-only House Owner access: administrators must make record changes.',
+  });
 }

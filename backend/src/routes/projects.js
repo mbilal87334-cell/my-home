@@ -1,6 +1,8 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { createFullSnapshot, round2, writeAuditLog } from '../db/database.js';
+import { createFullSnapshot, notifyProjectOwners, round2, writeAuditLog } from '../db/database.js';
+import { normalizeRole, requireAdminPortal, requireSuperAdmin } from '../middleware/auth.js';
+import { userCanAccessProject } from '../middleware/projectContext.js';
 import { getDashboardSummary, getGlobalProjectsOverview } from '../services/financeService.js';
 import { createStorageService, validateFileMagicBytes } from '../services/storageService.js';
 
@@ -128,13 +130,6 @@ async function generateUniqueProjectCode(db, requestedCode = '') {
   }
 }
 
-function canAccessProject(user, project) {
-  if (!project || project.is_deleted) return false;
-  if (!user) return false;
-  if (user.role === 'admin') return true;
-  return project.owner_user_id === null || Number(project.owner_user_id) === Number(user.id);
-}
-
 export function createProjectsRouter(db, billsDir) {
   const router = Router();
   const storage = createStorageService({ billsDir });
@@ -149,8 +144,8 @@ export function createProjectsRouter(db, billsDir) {
     },
   });
 
-  // Global overview across all houses
-  router.get('/overview', async (req, res) => {
+  // Global overview across all authorized houses (Admin Portal only)
+  router.get('/overview', requireAdminPortal, async (req, res) => {
     try {
       const overview = await getGlobalProjectsOverview(db, req.user);
       res.json(overview);
@@ -194,15 +189,22 @@ export function createProjectsRouter(db, billsDir) {
   router.get('/:id', async (req, res) => {
     const projectId = Number(req.params.id);
     const project = await db.get('SELECT * FROM projects WHERE id = $1 AND is_deleted = FALSE', [projectId]);
-    if (!canAccessProject(req.user, project)) {
+    if (!(await userCanAccessProject(db, req.user, project))) {
       return res.status(project ? 403 : 404).json({ error: project ? 'Access denied.' : 'House project not found.' });
     }
     const summary = await getDashboardSummary(db, null, projectId);
-    res.json(summary);
+    const assignments = await db.all(
+      `SELECT pa.id, pa.user_id, pa.assignment_role, u.full_name, u.email, u.phone, u.role
+       FROM project_assignments pa
+       JOIN users u ON u.id = pa.user_id
+       WHERE pa.project_id = $1`,
+      [projectId]
+    );
+    res.json({ ...summary, assignments });
   });
 
-  // Create new house project with customizable floors & automatic construction budget calculation
-  router.post('/', async (req, res) => {
+  // Create new house project with customizable floors & automatic construction budget calculation (SUPER_ADMIN only)
+  router.post('/', requireSuperAdmin, async (req, res) => {
     try {
       const {
         project_name,
@@ -300,6 +302,23 @@ export function createProjectsRouter(db, billsDir) {
           );
         }
 
+        const assignIds = Array.isArray(req.body.assigned_user_ids) ? req.body.assigned_user_ids : [];
+        for (const rawUid of assignIds) {
+          const uid = Number(rawUid);
+          if (!uid) continue;
+          const u = await tx.get('SELECT id, role FROM users WHERE id = $1 AND is_active = TRUE', [uid]);
+          if (!u) continue;
+          const aRole = normalizeRole(u.role) === 'HOUSE_OWNER' ? 'HOUSE_OWNER' : 'PROJECT_ADMIN';
+          await tx.run(
+            `INSERT INTO project_assignments (project_id, user_id, assignment_role, assigned_by)
+             VALUES ($1, $2, $3, $4)`,
+            [pid, u.id, aRole, req.user?.id || null]
+          );
+          if (aRole === 'HOUSE_OWNER') {
+            await tx.run('UPDATE projects SET owner_user_id = $1 WHERE id = $2', [u.id, pid]);
+          }
+        }
+
         return pid;
       });
 
@@ -321,11 +340,11 @@ export function createProjectsRouter(db, billsDir) {
   });
 
   // Update house metadata & optionally customize floors
-  router.put('/:id', async (req, res) => {
+  router.put('/:id', requireAdminPortal, async (req, res) => {
     try {
       const projectId = Number(req.params.id);
       const existing = await db.get('SELECT * FROM projects WHERE id = $1 AND is_deleted = FALSE', [projectId]);
-      if (!canAccessProject(req.user, existing)) {
+      if (!(await userCanAccessProject(db, req.user, existing))) {
         return res.status(existing ? 403 : 404).json({ error: existing ? 'Access denied.' : 'House project not found.' });
       }
 
@@ -465,11 +484,11 @@ export function createProjectsRouter(db, billsDir) {
   });
 
   // Upload House Image / Project Photo
-  router.post('/:id/photo', upload.single('photo'), async (req, res) => {
+  router.post('/:id/photo', requireAdminPortal, upload.single('photo'), async (req, res) => {
     try {
       const projectId = Number(req.params.id);
       const existing = await db.get('SELECT * FROM projects WHERE id = $1 AND is_deleted = FALSE', [projectId]);
-      if (!canAccessProject(req.user, existing)) {
+      if (!(await userCanAccessProject(db, req.user, existing))) {
         return res.status(existing ? 403 : 404).json({ error: existing ? 'Access denied.' : 'House project not found.' });
       }
       if (!req.file) {
@@ -513,7 +532,7 @@ export function createProjectsRouter(db, billsDir) {
     try {
       const projectId = Number(req.params.id);
       const project = await db.get('SELECT * FROM projects WHERE id = $1 AND is_deleted = FALSE', [projectId]);
-      if (!canAccessProject(req.user, project) || !project.project_image_key) {
+      if (!(await userCanAccessProject(db, req.user, project)) || !project.project_image_key) {
         return res.status(404).json({ error: 'House photo not found.' });
       }
       const buf = await storage.getFileStreamOrBuffer({
@@ -533,12 +552,122 @@ export function createProjectsRouter(db, billsDir) {
     }
   });
 
-  // Archive / Unarchive completed or paused house
-  router.patch('/:id/archive', async (req, res) => {
+  // Project Assignments: list, assign owner/project-admin, unassign (SUPER_ADMIN manages)
+  router.get('/:id/assignments', requireAdminPortal, async (req, res) => {
+    const projectId = Number(req.params.id);
+    const project = await db.get('SELECT * FROM projects WHERE id = $1 AND is_deleted = FALSE', [projectId]);
+    if (!(await userCanAccessProject(db, req.user, project))) {
+      return res.status(project ? 403 : 404).json({ error: project ? 'Access denied.' : 'Project not found.' });
+    }
+    const assignments = await db.all(
+      `SELECT pa.id, pa.project_id, pa.user_id, pa.assignment_role, pa.created_at,
+              u.full_name, u.email, u.phone, u.role
+       FROM project_assignments pa
+       JOIN users u ON u.id = pa.user_id
+       WHERE pa.project_id = $1
+       ORDER BY pa.assignment_role ASC, u.full_name ASC`,
+      [projectId]
+    );
+    res.json({ assignments });
+  });
+
+  router.post('/:id/assignments', requireSuperAdmin, async (req, res) => {
+    const projectId = Number(req.params.id);
+    const project = await db.get('SELECT * FROM projects WHERE id = $1 AND is_deleted = FALSE', [projectId]);
+    if (!project) return res.status(404).json({ error: 'House project not found.' });
+
+    const userId = Number(req.body.user_id);
+    const user = await db.get('SELECT * FROM users WHERE id = $1 AND is_active = TRUE', [userId]);
+    if (!user) return res.status(404).json({ error: 'Target user account not found.' });
+
+    const uRole = normalizeRole(user.role);
+    const assignRole =
+      req.body.assignment_role && ['HOUSE_OWNER', 'PROJECT_ADMIN'].includes(req.body.assignment_role)
+        ? req.body.assignment_role
+        : uRole === 'HOUSE_OWNER'
+        ? 'HOUSE_OWNER'
+        : 'PROJECT_ADMIN';
+
+    const existing = await db.get(
+      'SELECT id FROM project_assignments WHERE project_id = $1 AND user_id = $2',
+      [projectId, userId]
+    );
+    if (existing) {
+      await db.run(
+        'UPDATE project_assignments SET assignment_role = $1, assigned_by = $2 WHERE id = $3',
+        [assignRole, req.user.id, existing.id]
+      );
+    } else {
+      await db.run(
+        'INSERT INTO project_assignments (project_id, user_id, assignment_role, assigned_by) VALUES ($1, $2, $3, $4)',
+        [projectId, userId, assignRole, req.user.id]
+      );
+    }
+
+    if (assignRole === 'HOUSE_OWNER') {
+      await db.run(
+        `UPDATE projects SET owner_user_id = $1, owner_name = COALESCE(NULLIF(owner_name, ''), $2), owner_phone = COALESCE(NULLIF(owner_phone, ''), $3) WHERE id = $4`,
+        [userId, user.full_name, user.phone || '', projectId]
+      );
+      await notifyProjectOwners(db, {
+        projectId,
+        eventType: 'assignment',
+        title: 'House Portal Access Enabled',
+        message: `You have been assigned access to "${project.project_name}" (${project.project_code}).`,
+        entityType: 'project',
+        entityId: projectId,
+        actorId: req.user.id,
+      });
+    }
+
+    await writeAuditLog(db, {
+      userId: req.user.id,
+      projectId,
+      entityType: 'project_assignment',
+      entityId: userId,
+      action: 'CREATE',
+      summary: `Assigned ${user.full_name} (${assignRole}) to "${project.project_name}"`,
+    });
+
+    const assignments = await db.all(
+      `SELECT pa.id, pa.project_id, pa.user_id, pa.assignment_role, pa.created_at,
+              u.full_name, u.email, u.phone, u.role
+       FROM project_assignments pa
+       JOIN users u ON u.id = pa.user_id
+       WHERE pa.project_id = $1`,
+      [projectId]
+    );
+    res.status(201).json({ assignments });
+  });
+
+  router.delete('/:id/assignments/:userId', requireSuperAdmin, async (req, res) => {
+    const projectId = Number(req.params.id);
+    const targetUid = Number(req.params.userId);
+    await db.run(
+      'DELETE FROM project_assignments WHERE project_id = $1 AND user_id = $2',
+      [projectId, targetUid]
+    );
+    await db.run(
+      'UPDATE projects SET owner_user_id = NULL WHERE id = $1 AND owner_user_id = $2',
+      [projectId, targetUid]
+    );
+    await writeAuditLog(db, {
+      userId: req.user.id,
+      projectId,
+      entityType: 'project_assignment',
+      entityId: targetUid,
+      action: 'DELETE',
+      summary: `Removed user #${targetUid} assignment from project #${projectId}`,
+    });
+    res.json({ removed: true });
+  });
+
+  // Archive / Unarchive completed or paused house (SUPER_ADMIN only)
+  router.patch('/:id/archive', requireSuperAdmin, async (req, res) => {
     const projectId = Number(req.params.id);
     const existing = await db.get('SELECT * FROM projects WHERE id = $1 AND is_deleted = FALSE', [projectId]);
-    if (!canAccessProject(req.user, existing)) {
-      return res.status(existing ? 403 : 404).json({ error: existing ? 'Access denied.' : 'House project not found.' });
+    if (!existing) {
+      return res.status(404).json({ error: 'House project not found.' });
     }
     const archived = req.body?.archived !== undefined ? Boolean(req.body.archived) : !Boolean(existing.is_archived);
     const nextStatus = archived ? 'Archived' : existing.status === 'Archived' ? 'Completed' : existing.status;
@@ -559,13 +688,13 @@ export function createProjectsRouter(db, billsDir) {
     res.json({ project: updated });
   });
 
-  // Strong-confirmation safe delete (takes safety backup first and soft-deletes)
-  router.delete('/:id', async (req, res) => {
+  // Strong-confirmation safe delete (takes safety backup first and soft-deletes, SUPER_ADMIN only)
+  router.delete('/:id', requireSuperAdmin, async (req, res) => {
     try {
       const projectId = Number(req.params.id);
       const existing = await db.get('SELECT * FROM projects WHERE id = $1 AND is_deleted = FALSE', [projectId]);
-      if (!canAccessProject(req.user, existing)) {
-        return res.status(existing ? 403 : 404).json({ error: existing ? 'Access denied.' : 'House project not found.' });
+      if (!existing) {
+        return res.status(404).json({ error: 'House project not found.' });
       }
 
       const activeCountRow = await db.get('SELECT COUNT(*) AS cnt FROM projects WHERE is_deleted = FALSE');

@@ -17,6 +17,9 @@ export const TRANSLATIONS = {
       analytics: 'Analytics',
       advisor: 'AI Advisor',
       reports: 'PDF & Excel Reports',
+      updates: 'Site Updates & Photos',
+      notifications: 'Notifications',
+      users: 'Owners & Admins',
       settings: 'Profile, Settings & Backups',
     },
     kpi: {
@@ -68,6 +71,9 @@ export const TRANSLATIONS = {
       analytics: 'பகுப்பாய்வு',
       advisor: 'AI ஆலோசகர்',
       reports: 'PDF & Excel அறிக்கை',
+      updates: 'தள புதுப்பிப்பு & புகைப்படம்',
+      notifications: 'அறிவிப்புகள்',
+      users: 'உரிமையாளர்கள் & நிர்வாகி',
       settings: 'சுயவிவரம் & காப்பு',
     },
     kpi: {

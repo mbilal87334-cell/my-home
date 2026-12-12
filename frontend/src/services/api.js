@@ -49,7 +49,7 @@ export function getAuthHeaders(includeProject = true) {
 
 async function request(path, options = {}) {
   const isFormData = options.body instanceof FormData;
-  const includeProject = !path.startsWith('/auth') && !path.startsWith('/projects');
+  const includeProject = !path.startsWith('/auth') && !path.startsWith('/projects') && !path.startsWith('/users');
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     credentials: 'include',
@@ -236,4 +236,25 @@ export const api = {
   restoreBackup: (payload) =>
     request('/backups/restore', { method: 'POST', body: JSON.stringify(payload) }),
   getAuditLogs: () => request('/backups/audit-logs'),
+
+  // Users, Owners & Project Assignments
+  getUsers: (role = '') => request(`/users${role ? `?role=${encodeURIComponent(role)}` : ''}`),
+  createUser: (payload) => request('/users', { method: 'POST', body: JSON.stringify(payload) }),
+  updateUser: (id, payload) => request(`/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deactivateUser: (id) => request(`/users/${id}`, { method: 'DELETE' }),
+  getProjectAssignments: (projectId) => request(`/projects/${projectId}/assignments`),
+  assignProjectUser: (projectId, payload) =>
+    request(`/projects/${projectId}/assignments`, { method: 'POST', body: JSON.stringify(payload) }),
+  unassignProjectUser: (projectId, userId) =>
+    request(`/projects/${projectId}/assignments/${userId}`, { method: 'DELETE' }),
+
+  // Site Updates & Construction Photos Gallery
+  getUpdates: (onlyPhotos = false) => request(`/updates${onlyPhotos ? '?only_photos=true' : ''}`),
+  postUpdate: (formData) => request('/updates', { method: 'POST', body: formData }),
+  deleteUpdate: (id) => request(`/updates/${id}`, { method: 'DELETE' }),
+
+  // Project Notifications
+  getNotifications: () => request('/notifications'),
+  markNotificationRead: (id) => request(`/notifications/${id}/read`, { method: 'PATCH' }),
+  markAllNotificationsRead: () => request('/notifications/read-all', { method: 'POST' }),
 };

@@ -1,0 +1,221 @@
+import {
+  Home,
+  TrendingUp,
+  Camera,
+  ReceiptIndianRupee,
+  Bell,
+  FileDown,
+  User,
+  LogOut,
+  ChevronDown,
+  Check,
+} from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import ProjectPhoto from './ProjectPhoto';
+import { formatINRCompact } from '../utils/format';
+
+const OWNER_TABS = [
+  { id: 'home', icon: Home, label: 'My House', labelTa: 'என் வீடு' },
+  { id: 'progress', icon: TrendingUp, label: 'Progress', labelTa: 'முன்னேற்றம்' },
+  { id: 'gallery', icon: Camera, label: 'Photos', labelTa: 'புகைப்படம்' },
+  { id: 'payments', icon: ReceiptIndianRupee, label: 'Bills & Pay', labelTa: 'பணம் & ரசீது' },
+  { id: 'updates', icon: Bell, label: 'Updates', labelTa: 'அறிவிப்பு' },
+  { id: 'reports', icon: FileDown, label: 'Reports', labelTa: 'அறிக்கை' },
+  { id: 'profile', icon: User, label: 'Profile', labelTa: 'சுயவிவரம்' },
+];
+
+const MOBILE_BOTTOM = ['home', 'progress', 'gallery', 'payments', 'updates'];
+
+export default function OwnerLayout({
+  activeTab,
+  onTabChange,
+  lang,
+  onLangChange,
+  project,
+  projects = [],
+  unreadCount = 0,
+  onSelectProject,
+  user,
+  onLogout,
+  children,
+}) {
+  const [switcherOpen, setSwitcherOpen] = useState(false);
+  const swRef = useRef(null);
+
+  useEffect(() => {
+    const fn = (e) => {
+      if (swRef.current && !swRef.current.contains(e.target)) setSwitcherOpen(false);
+    };
+    document.addEventListener('mousedown', fn);
+    return () => document.removeEventListener('mousedown', fn);
+  }, []);
+
+  const mobileItems = MOBILE_BOTTOM.map((id) => OWNER_TABS.find((t) => t.id === id)).filter(Boolean);
+
+  return (
+    <div className="min-h-screen bg-[#F5F6FA] text-[#1D1D1F] flex flex-col">
+      {/* Dedicated Client-Facing Top Navigation */}
+      <header className="sticky top-0 z-30 border-b border-black/[0.06] bg-white/90 backdrop-blur-xl">
+        <div className="mx-auto max-w-[1280px] h-16 px-4 sm:px-6 flex items-center justify-between gap-3">
+          {/* Brand + Owner House Selector */}
+          <div className="flex items-center gap-3 min-w-0" ref={swRef}>
+            <div className="relative min-w-0">
+              <button
+                type="button"
+                onClick={() => projects.length > 1 && setSwitcherOpen((v) => !v)}
+                className={`flex items-center gap-2.5 rounded-2xl border border-black/[0.07] bg-[#FAFAFC] px-2.5 py-1.5 text-left transition min-w-0 max-w-[230px] sm:max-w-[320px] ${
+                  projects.length > 1 ? 'hover:bg-white cursor-pointer' : 'cursor-default'
+                }`}
+              >
+                <ProjectPhoto project={project} className="h-8 w-8 rounded-xl" iconClass="h-4 w-4" />
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-[13px] font-bold text-[#1D1D1F] truncate">
+                    {project?.project_name || 'My House Portal'}
+                  </p>
+                  <p className="text-[10.5px] text-[#0071E3] font-semibold truncate tabular-nums">
+                    Owner Portal • {formatINRCompact(project?.total_budget || 0)}
+                  </p>
+                </div>
+                {projects.length > 1 && <ChevronDown className="h-4 w-4 text-[#6E6E73] shrink-0" />}
+              </button>
+
+              {switcherOpen && projects.length > 1 && (
+                <div className="absolute left-0 mt-2 w-72 rounded-2xl bg-white border border-black/[0.08] shadow-2xl z-50 overflow-hidden">
+                  <div className="px-3.5 py-2 border-b border-[#F2F2F7] text-[10.5px] font-bold uppercase tracking-wider text-[#6E6E73] bg-[#FAFAFB]">
+                    My Assigned Houses ({projects.length})
+                  </div>
+                  <div className="max-h-60 overflow-y-auto divide-y divide-[#F2F2F7]">
+                    {projects.map((p) => {
+                      const active = Number(p.id) === Number(project?.id);
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setSwitcherOpen(false);
+                            onSelectProject?.(p.id);
+                          }}
+                          className={`flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left text-xs ${
+                            active ? 'bg-blue-50/70 font-semibold' : 'hover:bg-[#F5F5F7]'
+                          }`}
+                        >
+                          <ProjectPhoto project={p} className="h-8 w-8 rounded-lg" iconClass="h-4 w-4" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-[#1D1D1F]">{p.project_name}</p>
+                            <p className="text-[10.5px] text-[#6E6E73]">{formatINRCompact(p.total_budget)} • {p.status}</p>
+                          </div>
+                          {active && <Check className="h-4 w-4 text-[#0071E3] shrink-0" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Desktop Navigation Pills */}
+          <nav className="hidden lg:flex items-center gap-1 rounded-2xl bg-[#F5F5F7] p-1 border border-black/[0.04]">
+            {OWNER_TABS.map((t) => {
+              const Icon = t.icon;
+              const isActive = activeTab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => onTabChange(t.id)}
+                  className={`relative inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition ${
+                    isActive
+                      ? 'bg-white text-[#0071E3] shadow-xs'
+                      : 'text-[#6E6E73] hover:text-[#1D1D1F]'
+                  }`}
+                >
+                  <Icon className="h-3.5 w-3.5" />
+                  <span>{lang === 'ta' ? t.labelTa : t.label}</span>
+                  {t.id === 'updates' && unreadCount > 0 && (
+                    <span className="rounded-full bg-[#FF3B30] px-1.5 py-0.2 text-[9.5px] text-white">
+                      {unreadCount}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {/* Right Controls */}
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => onTabChange('updates')}
+              className="relative flex lg:hidden h-9 w-9 items-center justify-center rounded-xl border border-[#D2D2D7] bg-white text-[#1D1D1F]"
+              aria-label="Notifications"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#FF3B30] px-1 text-[9.5px] font-bold text-white">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => onLangChange(lang === 'en' ? 'bi' : lang === 'bi' ? 'ta' : 'en')}
+              className="h-9 rounded-xl border border-[#D2D2D7] bg-white px-2.5 text-xs font-semibold"
+            >
+              {lang === 'en' ? 'EN' : lang === 'ta' ? 'தமிழ்' : 'EN+த'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onTabChange('profile')}
+              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#D2D2D7] bg-white px-2.5 text-xs font-semibold text-[#1D1D1F] lg:hidden"
+            >
+              <User className="h-3.5 w-3.5 text-[#0071E3]" />
+              <span>Profile</span>
+            </button>
+            <button
+              type="button"
+              onClick={onLogout}
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#D2D2D7] bg-white text-[#6E6E73] hover:text-red-600 hover:bg-red-50 transition"
+              title="Sign Out"
+            >
+              <LogOut className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {/* Main Content */}
+      <main className="flex-1 safe-pb-main">
+        <div className="mx-auto max-w-[1280px] px-4 sm:px-6 pt-5 sm:pt-6">
+          {children}
+        </div>
+      </main>
+
+      {/* Mobile Fixed Bottom Navigation (Owner Tabs + Safe Area) */}
+      <nav className="fixed bottom-0 inset-x-0 z-30 flex lg:hidden items-center justify-around border-t border-black/[0.08] bg-white/95 backdrop-blur-xl pt-1.5 px-1 safe-pb-nav">
+        {mobileItems.map((item) => {
+          const Icon = item.icon;
+          const isActive = activeTab === item.id;
+          return (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => onTabChange(item.id)}
+              className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10.5px] font-medium transition ${
+                isActive ? 'text-[#0071E3]' : 'text-[#6E6E73]'
+              }`}
+            >
+              <Icon className="h-4.5 w-4.5" />
+              <span className="truncate max-w-[66px]">
+                {lang === 'ta' ? item.labelTa : item.label}
+              </span>
+              {item.id === 'updates' && unreadCount > 0 && (
+                <span className="absolute top-0.5 right-3 h-2 w-2 rounded-full bg-[#FF3B30]" />
+              )}
+            </button>
+          );
+        })}
+      </nav>
+    </div>
+  );
+}

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import bcrypt from 'bcryptjs';
 import { writeAuditLog } from '../db/database.js';
-import { requireAuth, signAuthToken } from '../middleware/auth.js';
+import { normalizeRole, requireAuth, signAuthToken } from '../middleware/auth.js';
 
 function setAuthCookie(res, token) {
   res.cookie('hct_token', token, {
@@ -50,7 +50,7 @@ export function createAuthRouter(db) {
       }
 
       const passwordHash = await bcrypt.hash(String(password), 10);
-      const role = existingUsers === 0 ? 'admin' : 'manager';
+      const role = existingUsers === 0 ? 'SUPER_ADMIN' : 'HOUSE_OWNER';
 
       const ins = await db.run(
         `INSERT INTO users (full_name, email, phone, password_hash, role, preferred_lang)
@@ -109,7 +109,7 @@ export function createAuthRouter(db) {
         full_name: user.full_name,
         email: user.email,
         phone: user.phone,
-        role: user.role,
+        role: normalizeRole(user.role),
         preferred_lang: user.preferred_lang,
       };
 

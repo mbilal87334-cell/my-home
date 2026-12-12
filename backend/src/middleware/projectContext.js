@@ -1,7 +1,23 @@
+import { normalizeRole } from './auth.js';
+
+export async function userCanAccessProject(db, user, project) {
+  if (!user || !project || project.is_deleted) return false;
+  const role = normalizeRole(user.role);
+  if (role === 'SUPER_ADMIN') return true;
+  if (project.owner_user_id !== null && Number(project.owner_user_id) === Number(user.id)) {
+    return true;
+  }
+  const assignment = await db.get(
+    `SELECT id FROM project_assignments WHERE project_id = $1 AND user_id = $2`,
+    [Number(project.id), Number(user.id)]
+  );
+  return Boolean(assignment);
+}
+
 /**
  * Multi-project request scoping & backend ownership authorization.
  * Every financial and operational endpoint resolves `req.projectId` and verifies
- * the authenticated user is authorized to access that project.
+ * the authenticated user's role + assignment on that project.
  */
 export function resolveProjectContext(db) {
   return async (req, res, next) => {
@@ -12,7 +28,9 @@ export function resolveProjectContext(db) {
         req.query?.project_id ||
         req.body?.project_id;
 
+      const role = normalizeRole(req.user?.role);
       let project;
+
       if (raw !== undefined && raw !== null && String(raw).trim() !== '') {
         const pid = Number(raw);
         if (!Number.isInteger(pid) || pid <= 0) {
@@ -22,26 +40,39 @@ export function resolveProjectContext(db) {
           'SELECT * FROM projects WHERE id = $1 AND is_deleted = FALSE',
           [pid]
         );
-      } else {
-        // Backwards-compatible default to primary active project (Project #1)
+        if (!project) {
+          return res.status(404).json({ error: 'Construction project not found.' });
+        }
+        const allowed = await userCanAccessProject(db, req.user, project);
+        if (!allowed) {
+          return res.status(403).json({
+            error: 'Access denied: you are not authorized to access this construction project.',
+          });
+        }
+      } else if (role === 'SUPER_ADMIN') {
         project = await db.get(
           'SELECT * FROM projects WHERE is_deleted = FALSE ORDER BY id ASC LIMIT 1'
         );
-      }
-
-      if (!project) {
-        return res.status(404).json({ error: 'Construction project not found.' });
-      }
-
-      if (
-        req.user &&
-        req.user.role !== 'admin' &&
-        project.owner_user_id !== null &&
-        Number(project.owner_user_id) !== Number(req.user.id)
-      ) {
-        return res.status(403).json({
-          error: 'Access denied: you are not authorized to access this construction project.',
-        });
+        if (!project) {
+          return res.status(404).json({ error: 'Construction project not found.' });
+        }
+      } else {
+        // Non-Super-Admin default picks their first assigned house
+        project = await db.get(
+          `SELECT p.*
+           FROM projects p
+           LEFT JOIN project_assignments pa ON pa.project_id = p.id AND pa.user_id = $1
+           WHERE p.is_deleted = FALSE
+             AND (p.owner_user_id = $1 OR pa.user_id IS NOT NULL)
+           ORDER BY p.id ASC
+           LIMIT 1`,
+          [Number(req.user.id)]
+        );
+        if (!project) {
+          return res.status(403).json({
+            error: 'No construction project assigned to your account yet. Contact your project administrator.',
+          });
+        }
       }
 
       req.projectId = Number(project.id);

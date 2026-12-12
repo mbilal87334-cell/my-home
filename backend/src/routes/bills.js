@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import crypto from 'node:crypto';
-import { writeAuditLog } from '../db/database.js';
+import { notifyProjectOwners, writeAuditLog } from '../db/database.js';
 import { createStorageService, validateFileMagicBytes } from '../services/storageService.js';
 
 export function createBillsRouter(db, billsDir) {
@@ -142,6 +142,16 @@ export function createBillsRouter(db, billsDir) {
         action: 'CREATE',
         summary: `Uploaded ${billType} (${stored.storage_provider}): ${created.original_filename}`,
         newData: created,
+      });
+
+      await notifyProjectOwners(db, {
+        projectId: pid,
+        eventType: 'bill',
+        title: `New Bill Uploaded: ${created.original_filename}`,
+        message: `Admin uploaded a ${billType.replace('_', ' ')} (${created.original_filename}).`,
+        entityType: 'bill',
+        entityId: created.id,
+        actorId: req.user?.id || null,
       });
 
       res.status(201).json({ bill: created });

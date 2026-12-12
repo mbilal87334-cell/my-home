@@ -29,7 +29,14 @@ function getProjectStatusBadge(status, isArchived) {
   return 'info';
 }
 
-export default function Projects({ activeProjectId, lang, onSelectProject, onOpenOverview, onProjectsChanged }) {
+export default function Projects({
+  activeProjectId,
+  isSuperAdmin = true,
+  lang,
+  onSelectProject,
+  onOpenOverview,
+  onProjectsChanged,
+}) {
   const L = useLabel(lang);
   const [projects, setProjects] = useState([]);
   const [totals, setTotals] = useState({});
@@ -107,16 +114,18 @@ export default function Projects({ activeProjectId, lang, onSelectProject, onOpe
             <Button variant="secondary" size="sm" onClick={onOpenOverview}>
               <Globe2 className="h-4 w-4 text-[#0071E3]" /> All Projects Overview
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => {
-                setEditingProject(null);
-                setModalOpen(true);
-              }}
-            >
-              <Plus className="h-4 w-4" /> Add New House
-            </Button>
+            {isSuperAdmin && (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  setEditingProject(null);
+                  setModalOpen(true);
+                }}
+              >
+                <Plus className="h-4 w-4" /> Add New House
+              </Button>
+            )}
           </>
         }
       />
@@ -329,26 +338,30 @@ export default function Projects({ activeProjectId, lang, onSelectProject, onOpe
                   >
                     <Edit3 className="h-3.5 w-3.5" />
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleToggleArchive(p)}
-                    className="h-8 w-8 rounded-xl border border-[#D2D2D7] bg-white flex items-center justify-center text-[#6E6E73] hover:bg-[#F5F5F7]"
-                    title={p.is_archived ? 'Unarchive house' : 'Archive completed house'}
-                  >
-                    {p.is_archived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setDeleteError('');
-                      setDeleteConfirmText('');
-                      setDeleteTarget(p);
-                    }}
-                    className="h-8 w-8 rounded-xl border border-[#D2D2D7] bg-white flex items-center justify-center text-[#FF3B30] hover:bg-red-50"
-                    title="Delete house (with safety snapshot)"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
+                  {isSuperAdmin && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => handleToggleArchive(p)}
+                        className="h-8 w-8 rounded-xl border border-[#D2D2D7] bg-white flex items-center justify-center text-[#6E6E73] hover:bg-[#F5F5F7]"
+                        title={p.is_archived ? 'Unarchive house' : 'Archive completed house'}
+                      >
+                        {p.is_archived ? <ArchiveRestore className="h-3.5 w-3.5" /> : <Archive className="h-3.5 w-3.5" />}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDeleteError('');
+                          setDeleteConfirmText('');
+                          setDeleteTarget(p);
+                        }}
+                        className="h-8 w-8 rounded-xl border border-[#D2D2D7] bg-white flex items-center justify-center text-[#FF3B30] hover:bg-red-50"
+                        title="Delete house (with safety snapshot)"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
             );

@@ -15,6 +15,9 @@ import {
   Plus,
   Building2,
   Globe2,
+  Users,
+  Camera,
+  Bell,
   Menu,
   X,
   LogOut,
@@ -25,8 +28,9 @@ import { formatINRCompact } from '../utils/format';
 import ProjectSwitcher from './ProjectSwitcher';
 
 const PORTFOLIO_NAV = [
-  { id: 'projects', icon: Building2, key: 'projects' },
-  { id: 'overview', icon: Globe2, key: 'overview' },
+  { id: 'projects', icon: Building2, key: 'projects', superOnly: false },
+  { id: 'overview', icon: Globe2, key: 'overview', superOnly: false },
+  { id: 'users', icon: Users, key: 'users', superOnly: true },
 ];
 
 const HOUSE_NAV_ITEMS = [
@@ -41,6 +45,7 @@ const HOUSE_NAV_ITEMS = [
   { id: 'payments', icon: CreditCard, key: 'payments', shortEn: 'Payments', shortTa: 'கட்டணம்' },
   { id: 'analytics', icon: BarChart3, key: 'analytics', shortEn: 'Analytics', shortTa: 'பகுப்பு' },
   { id: 'advisor', icon: Sparkles, key: 'advisor', shortEn: 'Advisor', shortTa: 'AI' },
+  { id: 'updates', icon: Camera, key: 'updates', shortEn: 'Updates', shortTa: 'புதுப்பு' },
   { id: 'reports', icon: FileSpreadsheet, key: 'reports', shortEn: 'Reports', shortTa: 'அறிக்கை' },
   { id: 'settings', icon: Settings, key: 'settings', shortEn: 'Settings', shortTa: 'அமைப்பு' },
 ];
@@ -54,6 +59,7 @@ export default function Layout({
   onLangChange,
   project,
   projects = [],
+  unreadCount = 0,
   onSelectProject,
   onAddNewHouse,
   user,
@@ -62,6 +68,8 @@ export default function Layout({
   children,
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'admin';
+  const visiblePortfolioNav = PORTFOLIO_NAV.filter((item) => !item.superOnly || isSuperAdmin);
 
   const getNavLabel = (key) =>
     lang === 'ta' ? TRANSLATIONS.ta.nav[key] : TRANSLATIONS.en.nav[key];
@@ -103,7 +111,7 @@ export default function Layout({
               Portfolio ({projects.length})
             </p>
             <div className="space-y-0.5">
-              {PORTFOLIO_NAV.map((item) => {
+              {visiblePortfolioNav.map((item) => {
                 const Icon = item.icon;
                 const isActive = activeTab === item.id;
                 const sub = getNavSub(item.key);
@@ -221,6 +229,19 @@ export default function Layout({
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => onTabChange('updates')}
+              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#D2D2D7] bg-white text-[#1D1D1F] hover:bg-[#F5F5F7]"
+              title="Updates & Notifications"
+            >
+              <Bell className="h-4 w-4" />
+              {unreadCount > 0 && (
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#FF3B30] px-1 text-[9.5px] font-bold text-white">
+                  {unreadCount}
+                </span>
+              )}
+            </button>
+            <button
+              type="button"
               onClick={() => onTabChange('projects')}
               className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#D2D2D7] bg-white px-3 text-xs font-semibold text-[#1D1D1F] hover:bg-[#F5F5F7]"
             >
@@ -285,7 +306,7 @@ export default function Layout({
                   <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#86868B]">
                     Portfolio
                   </p>
-                  {PORTFOLIO_NAV.map((item) => {
+                  {visiblePortfolioNav.map((item) => {
                     const Icon = item.icon;
                     const isActive = activeTab === item.id;
                     return (

@@ -16,6 +16,8 @@ export const PG_MIGRATION_PATH = path.join(PROJECT_ROOT, 'database', 'migrations
 export const SQLITE_MIGRATION_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '001_initial_sqlite.sql');
 export const PG_MIGRATION_002_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '002_multi_project_postgresql.sql');
 export const SQLITE_MIGRATION_002_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '002_multi_project_sqlite.sql');
+export const PG_MIGRATION_003_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '003_portals_rbac_postgresql.sql');
+export const SQLITE_MIGRATION_003_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '003_portals_rbac_sqlite.sql');
 
 export function round2(value) {
   const num = Number(value || 0);
@@ -212,6 +214,20 @@ export async function createDatabase({
         );
       });
     }
+    const mig003Done = await db.get(
+      `SELECT version FROM schema_migrations WHERE version = $1`,
+      ['003_portals_rbac_postgresql']
+    );
+    if (!mig003Done) {
+      const sql3 = fs.readFileSync(PG_MIGRATION_003_PATH, 'utf8');
+      await db.transaction(async (tx) => {
+        await tx.exec(sql3);
+        await tx.run(
+          `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
+          ['003_portals_rbac_postgresql']
+        );
+      });
+    }
   } else {
     const { DatabaseSync } = await import('node:sqlite');
     if (sqlitePath !== ':memory:') {
@@ -248,6 +264,25 @@ export async function createDatabase({
         sqlite.exec('PRAGMA foreign_keys = ON;');
       }
     }
+    const mig003Done = await db.get(
+      `SELECT version FROM schema_migrations WHERE version = $1`,
+      ['003_portals_rbac_sqlite']
+    );
+    if (!mig003Done) {
+      const sql3 = fs.readFileSync(SQLITE_MIGRATION_003_PATH, 'utf8');
+      sqlite.exec('PRAGMA foreign_keys = OFF;');
+      try {
+        await db.transaction(async (tx) => {
+          await tx.exec(sql3);
+          await tx.run(
+            `INSERT OR IGNORE INTO schema_migrations (version) VALUES ($1)`,
+            ['003_portals_rbac_sqlite']
+          );
+        });
+      } finally {
+        sqlite.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
   }
   return db;
 }
@@ -270,6 +305,43 @@ export async function writeAuditLog(
       newData !== null ? JSON.stringify(newData) : null,
     ]
   );
+}
+
+export async function notifyProjectOwners(
+  db,
+  { projectId, eventType, title, message, entityType = '', entityId = null, actorId = null }
+) {
+  if (!projectId) return;
+  try {
+    const pid = Number(projectId);
+    const assigned = await db.all(
+      `SELECT u.id
+       FROM project_assignments pa
+       JOIN users u ON u.id = pa.user_id
+       WHERE pa.project_id = $1 AND pa.assignment_role = 'HOUSE_OWNER' AND u.is_active = TRUE`,
+      [pid]
+    );
+    const recipientIds = [...new Set(assigned.map((r) => Number(r.id)))];
+
+    if (recipientIds.length === 0) {
+      await db.run(
+        `INSERT INTO notifications (project_id, user_id, event_type, title, message, entity_type, entity_id, created_by)
+         VALUES ($1, NULL, $2, $3, $4, $5, $6, $7)`,
+        [pid, eventType, title, message, entityType, entityId, actorId]
+      );
+      return;
+    }
+
+    for (const uid of recipientIds) {
+      await db.run(
+        `INSERT INTO notifications (project_id, user_id, event_type, title, message, entity_type, entity_id, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+        [pid, uid, eventType, title, message, entityType, entityId, actorId]
+      );
+    }
+  } catch {
+    // Non-blocking notification log
+  }
 }
 
 export async function createFullSnapshot(

@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { round2, writeAuditLog } from '../db/database.js';
+import { notifyProjectOwners, round2, writeAuditLog } from '../db/database.js';
 import { getDashboardSummary } from '../services/financeService.js';
 import { requireAdmin } from '../middleware/auth.js';
 
@@ -202,7 +202,7 @@ export function createProjectRouter(db) {
     res.json({ updated: true });
   });
 
-  router.put('/stages/:id', async (req, res) => {
+  router.put('/stages/:id', requireAdmin, async (req, res) => {
     const stageId = Number(req.params.id);
     const existing = await db.get(
       'SELECT * FROM construction_stages WHERE id = $1 AND project_id = $2',
@@ -235,6 +235,17 @@ export function createProjectRouter(db) {
       oldData: existing,
       newData: updated,
     });
+
+    await notifyProjectOwners(db, {
+      projectId: req.projectId,
+      eventType: 'progress',
+      title: `Progress Update: ${updated.name_en}`,
+      message: `Construction stage "${updated.name_en}" updated to ${completion}% (${status}).`,
+      entityType: 'construction_stage',
+      entityId: stageId,
+      actorId: req.user?.id || null,
+    });
+
     res.json({ stage: updated });
   });
 
