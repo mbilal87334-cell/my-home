@@ -1,6 +1,7 @@
 import { Layers, CheckCircle2, ArrowRight } from 'lucide-react';
 import { formatINR } from '../utils/format';
 import { useLabel } from '../i18n/translations';
+import { Button, PageHeader, SectionCard } from '../components/ui';
 
 export default function Floors({ dashboard, lang, onSelectFloorExpenses }) {
   const L = useLabel(lang);
@@ -14,103 +15,82 @@ export default function Floors({ dashboard, lang, onSelectFloorExpenses }) {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#1D1D1F]">
-            {L('Floor-wise Expense Tracking', 'தள வாரியான செலவு கண்காணிப்பு')}
-          </h1>
-          <p className="text-sm text-[#6E6E73]">
-            {L(
-              'Ground Floor, First Floor, Second Floor & Common Expenses — reconciled with zero double counting.',
-              'தரை தளம், முதல் தளம், இரண்டாம் தளம் & பொது செலவுகள் — இரட்டிப்பு கணக்கின்றி.'
-            )}
-          </p>
-        </div>
-        <div className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-medium text-emerald-800">
-          <CheckCircle2 className="h-4 w-4 text-emerald-600" />
-          <span>
-            {L('Sum of Floors = Overall Spent:', 'தளங்களின் கூட்டுத்தொகை = மொத்த செலவு:')}{' '}
-            <strong className="tabular-nums">{formatINR(sumFloorsTotal)}</strong>
-          </span>
-        </div>
-      </div>
+      <PageHeader
+        title={L('Floor-wise Expense Tracking', 'தள வாரியான செலவு கண்காணிப்பு')}
+        subtitle={L(
+          'Ground Floor (₹24L), First Floor (₹20L), Second Floor (₹15L) & Common Expenses (₹6L) — zero double counting.',
+          'தரை தளம், முதல் தளம், இரண்டாம் தளம் & பொது செலவுகள் — இரட்டிப்பு கணக்கின்றி.'
+        )}
+        actions={
+          <div className="inline-flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2 text-xs font-medium text-emerald-800">
+            <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+            <span className="tabular-nums">
+              {L('Sum of Floors = Overall:', 'மொத்தம்:')} <strong>{formatINR(sumFloorsTotal)}</strong>
+            </span>
+          </div>
+        }
+      />
 
-      {/* 4 Floor Cards */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
         {floor_breakdown.map((fl) => {
           const pct = fl.budget_allocation > 0 ? Math.min(100, fl.budget_used_pct) : 0;
           return (
-            <div key={fl.floor_id} className="apple-card p-6 space-y-4">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-2xl bg-[#0071E3]/10 text-[#0071E3]">
-                    <Layers className="h-5 w-5" />
+            <SectionCard key={fl.floor_id}>
+              <div className="space-y-4">
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#0071E3]/10 text-[#0071E3]">
+                      <Layers className="h-5 w-5" />
+                    </div>
+                    <div className="min-w-0">
+                      <h2 className="text-base font-bold text-[#1D1D1F] truncate">
+                        {L(fl.name_en, fl.name_ta)}
+                      </h2>
+                      <p className="text-xs text-[#86868B] tabular-nums">
+                        {L('Allocation:', 'ஒதுக்கீடு:')} {formatINR(fl.budget_allocation)} ({fl.budget_used_pct}% used)
+                      </p>
+                    </div>
                   </div>
-                  <div>
-                    <h2 className="text-base font-bold text-[#1D1D1F]">
-                      {L(fl.name_en, fl.name_ta)}
-                    </h2>
-                    <p className="text-xs text-[#86868B]">
-                      {L('Allocated:', 'ஒதுக்கீடு:')} {formatINR(fl.budget_allocation)} ({fl.budget_used_pct}% used)
-                    </p>
+                  <Button size="sm" variant="ghost" onClick={() => onSelectFloorExpenses?.(fl.floor_id)}>
+                    {L('View Bills', 'பில்கள்')} <ArrowRight className="h-3.5 w-3.5" />
+                  </Button>
+                </div>
+
+                <div className="h-2.5 w-full rounded-full bg-[#F2F2F7] overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${fl.budget_used_pct > 100 ? 'bg-[#FF3B30]' : 'bg-[#0071E3]'}`}
+                    style={{ width: `${pct}%` }}
+                  />
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 text-xs">
+                  <div className="rounded-xl bg-[#F5F5F7] p-3">
+                    <span className="text-[#6E6E73] block text-[10.5px]">{L('Total Spent', 'மொத்தம்')}</span>
+                    <span className="text-sm font-bold tabular-nums">{formatINR(fl.total_expenses)}</span>
+                  </div>
+                  <div className="rounded-xl bg-[#F5F5F7] p-3">
+                    <span className="text-[#6E6E73] block text-[10.5px]">{L('Materials', 'பொருட்கள்')}</span>
+                    <span className="text-sm font-bold tabular-nums text-[#0071E3]">{formatINR(fl.material_cost)}</span>
+                  </div>
+                  <div className="rounded-xl bg-[#F5F5F7] p-3">
+                    <span className="text-[#6E6E73] block text-[10.5px]">{L('Labour', 'கூலி')}</span>
+                    <span className="text-sm font-bold tabular-nums text-[#34C759]">{formatINR(fl.labour_cost)}</span>
+                  </div>
+                  <div className="rounded-xl bg-[#F5F5F7] p-3">
+                    <span className="text-[#6E6E73] block text-[10.5px]">{L('Pending', 'நிலுவை')}</span>
+                    <span className="text-sm font-bold tabular-nums text-red-600">{formatINR(fl.pending_payments)}</span>
                   </div>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => onSelectFloorExpenses?.(fl.floor_id)}
-                  className="inline-flex items-center gap-1 rounded-xl bg-[#F5F5F7] px-3 py-1.5 text-xs font-medium text-[#0071E3] hover:bg-[#E5E5EA]"
-                >
-                  {L('View Bills', 'பில்கள்')} <ArrowRight className="h-3.5 w-3.5" />
-                </button>
               </div>
-
-              <div className="h-2 w-full rounded-full bg-[#F2F2F7] overflow-hidden">
-                <div
-                  className={`h-full rounded-full ${
-                    fl.budget_used_pct > 100 ? 'bg-[#FF3B30]' : 'bg-[#0071E3]'
-                  }`}
-                  style={{ width: `${pct}%` }}
-                />
-              </div>
-
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs">
-                <div className="rounded-xl bg-[#F5F5F7] p-3">
-                  <span className="text-[#6E6E73] block text-[10.5px]">{L('Total Spent', 'மொத்த செலவு')}</span>
-                  <span className="text-sm font-bold tabular-nums text-[#1D1D1F]">
-                    {formatINR(fl.total_expenses)}
-                  </span>
-                </div>
-                <div className="rounded-xl bg-[#F5F5F7] p-3">
-                  <span className="text-[#6E6E73] block text-[10.5px]">{L('Materials', 'பொருட்கள்')}</span>
-                  <span className="text-sm font-bold tabular-nums text-[#0071E3]">
-                    {formatINR(fl.material_cost)}
-                  </span>
-                </div>
-                <div className="rounded-xl bg-[#F5F5F7] p-3">
-                  <span className="text-[#6E6E73] block text-[10.5px]">{L('Labour', 'கூலி')}</span>
-                  <span className="text-sm font-bold tabular-nums text-[#34C759]">
-                    {formatINR(fl.labour_cost)}
-                  </span>
-                </div>
-                <div className="rounded-xl bg-[#F5F5F7] p-3">
-                  <span className="text-[#6E6E73] block text-[10.5px]">{L('Pending', 'நிலுவை')}</span>
-                  <span className="text-sm font-bold tabular-nums text-red-600">
-                    {formatINR(fl.pending_payments)}
-                  </span>
-                </div>
-              </div>
-            </div>
+            </SectionCard>
           );
         })}
       </div>
 
-      {/* Overall Reconciliation Table */}
-      <div className="apple-card overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E5EA]">
-          <h2 className="text-base font-semibold">
-            {L('Floor-wise vs Overall Construction Reconciliation', 'தளம் வாரியான மற்றும் மொத்த செலவு சரிபார்ப்பு')}
-          </h2>
-        </div>
+      <SectionCard
+        title={L('Floor-wise vs Overall Construction Reconciliation', 'தளம் வாரியான மற்றும் மொத்த செலவு சரிபார்ப்பு')}
+        noPadding
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
@@ -148,7 +128,7 @@ export default function Floors({ dashboard, lang, onSelectFloorExpenses }) {
             </tbody>
           </table>
         </div>
-      </div>
+      </SectionCard>
     </div>
   );
 }

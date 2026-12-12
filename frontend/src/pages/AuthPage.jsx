@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Building2, Lock, Mail, User, Phone, ShieldCheck, AlertCircle } from 'lucide-react';
 import { api, setAuthToken } from '../services/api';
+import { Button, FormField } from '../components/ui';
 
 export default function AuthPage({ hasUsers, onAuthenticated }) {
   const [mode, setMode] = useState(hasUsers ? 'login' : 'register');
@@ -16,6 +17,7 @@ export default function AuthPage({ hasUsers, onAuthenticated }) {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (submitting) return;
     setError('');
     if (mode === 'register' && form.password !== form.confirm_password) {
       return setError('Passwords do not match.');
@@ -52,12 +54,12 @@ export default function AuthPage({ hasUsers, onAuthenticated }) {
             My Dream Home
           </h1>
           <p className="text-xs text-[#6E6E73]">
-            Construction Management System • ₹65,00,000 Budget (Land Excluded)
+            Construction ERP Management System • ₹65,00,000 Budget (Land Excluded)
           </p>
         </div>
 
-        <div className="apple-card p-6 sm:p-7 shadow-xl space-y-5">
-          <div className="flex items-center justify-between">
+        <div className="erp-card p-6 sm:p-7 shadow-xl space-y-5">
+          <div className="flex items-center justify-between gap-2">
             <div>
               <h2 className="text-lg font-bold text-[#1D1D1F]">
                 {mode === 'register' ? 'Create Admin Account' : 'Sign In'}
@@ -78,11 +80,10 @@ export default function AuthPage({ hasUsers, onAuthenticated }) {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-3.5">
+          <form onSubmit={handleSubmit} className="space-y-4">
             {mode === 'register' && (
               <>
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">Full Name *</label>
+                <FormField label="Full Name" required>
                   <div className="relative">
                     <User className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
@@ -94,9 +95,8 @@ export default function AuthPage({ hasUsers, onAuthenticated }) {
                       className="apple-input !pl-9"
                     />
                   </div>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">Phone (optional)</label>
+                </FormField>
+                <FormField label="Phone (optional)">
                   <div className="relative">
                     <Phone className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
@@ -107,12 +107,11 @@ export default function AuthPage({ hasUsers, onAuthenticated }) {
                       className="apple-input !pl-9"
                     />
                   </div>
-                </div>
+                </FormField>
               </>
             )}
 
-            <div>
-              <label className="block text-xs font-medium text-[#6E6E73] mb-1">Email Address *</label>
+            <FormField label="Email Address" required>
               <div className="relative">
                 <Mail className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -124,10 +123,9 @@ export default function AuthPage({ hasUsers, onAuthenticated }) {
                   className="apple-input !pl-9"
                 />
               </div>
-            </div>
+            </FormField>
 
-            <div>
-              <label className="block text-xs font-medium text-[#6E6E73] mb-1">Password *</label>
+            <FormField label="Password" required>
               <div className="relative">
                 <Lock className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
@@ -140,11 +138,10 @@ export default function AuthPage({ hasUsers, onAuthenticated }) {
                   className="apple-input !pl-9"
                 />
               </div>
-            </div>
+            </FormField>
 
             {mode === 'register' && (
-              <div>
-                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Confirm Password *</label>
+              <FormField label="Confirm Password" required>
                 <div className="relative">
                   <Lock className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
@@ -157,20 +154,16 @@ export default function AuthPage({ hasUsers, onAuthenticated }) {
                     className="apple-input !pl-9"
                   />
                 </div>
-              </div>
+              </FormField>
             )}
 
-            <button
-              type="submit"
-              disabled={submitting}
-              className="w-full rounded-xl bg-[#0071E3] py-2.5 text-sm font-semibold text-white hover:bg-[#0062C4] disabled:opacity-60 transition"
-            >
+            <Button type="submit" disabled={submitting} className="w-full">
               {submitting
                 ? 'Please wait...'
                 : mode === 'register'
                 ? 'Create Admin Account & Enter'
                 : 'Sign In'}
-            </button>
+            </Button>
           </form>
 
           {hasUsers && (

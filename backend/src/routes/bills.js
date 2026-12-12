@@ -19,10 +19,7 @@ export function createBillsRouter(db, billsDir) {
   });
 
   router.get('/storage-info', (_req, res) => {
-    res.json({
-      provider: storage.provider,
-      persistent_cloud: storage.provider !== 'local',
-    });
+    res.json(storage.getStatus());
   });
 
   router.get('/', async (req, res) => {
@@ -52,7 +49,7 @@ export function createBillsRouter(db, billsDir) {
     sql += ` ORDER BY b.uploaded_at DESC, b.id DESC`;
 
     const bills = await db.all(sql, params);
-    res.json({ bills, storage_provider: storage.provider });
+    res.json({ bills, storage_provider: storage.provider, storage_status: storage.getStatus() });
   });
 
   router.post('/', upload.single('file'), async (req, res) => {

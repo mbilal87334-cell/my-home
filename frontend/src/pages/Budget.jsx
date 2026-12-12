@@ -1,14 +1,18 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Save, CheckCircle2, Sliders } from 'lucide-react';
+import { Save, CheckCircle2, Sliders, AlertTriangle } from 'lucide-react';
 import { api } from '../services/api';
 import { formatINR } from '../utils/format';
 import { useLabel } from '../i18n/translations';
+import { PageHeader, SectionCard, StatTile, StatusBadge, Button } from '../components/ui';
 
 export default function Budget({ analytics, lang, onDataChanged }) {
   const L = useLabel(lang);
   const [floors, setFloors] = useState([]);
   const [allocations, setAllocations] = useState([]);
   const [savedMsg, setSavedMsg] = useState('');
+  const [errMsg, setErrMsg] = useState('');
+  const [savingFloorId, setSavingFloorId] = useState(null);
+  const [savingCats, setSavingCats] = useState(false);
   const [loading, setLoading] = useState(true);
 
   const loadData = useCallback(async () => {
@@ -25,6 +29,8 @@ export default function Budget({ analytics, lang, onDataChanged }) {
               : Math.round(((res.project?.total_budget || 6500000) * (a.estimated_budget_pct || 0)) / 100),
         }))
       );
+    } catch (err) {
+      setErrMsg(err.message);
     } finally {
       setLoading(false);
     }
@@ -35,23 +41,40 @@ export default function Budget({ analytics, lang, onDataChanged }) {
   }, [loadData]);
 
   const handleSaveFloor = async (fl) => {
-    await api.updateFloor(fl.id, { budget_allocation: Number(fl.budget_allocation) });
-    setSavedMsg(`Saved allocation for ${fl.name_en}`);
-    setTimeout(() => setSavedMsg(''), 2500);
-    await onDataChanged?.();
+    setSavingFloorId(fl.id);
+    setErrMsg('');
+    try {
+      await api.updateFloor(fl.id, { budget_allocation: Number(fl.budget_allocation) });
+      setSavedMsg(`Saved allocation for ${fl.name_en}`);
+      setTimeout(() => setSavedMsg(''), 2500);
+      await onDataChanged?.();
+    } catch (err) {
+      setErrMsg(err.message);
+    } finally {
+      setSavingFloorId(null);
+    }
   };
 
   const handleSaveCategories = async () => {
-    await api.updateBudgetAllocations(
-      allocations.map((a) => ({
-        category_id: a.category_id,
-        allocated_amount: Number(a.allocated_amount || 0),
-        notes: a.notes || '',
-      }))
-    );
-    setSavedMsg('Category budget allocations saved.');
-    setTimeout(() => setSavedMsg(''), 2500);
-    await onDataChanged?.();
+    if (savingCats) return;
+    setSavingCats(true);
+    setErrMsg('');
+    try {
+      await api.updateBudgetAllocations(
+        allocations.map((a) => ({
+          category_id: a.category_id,
+          allocated_amount: Number(a.allocated_amount || 0),
+          notes: a.notes || '',
+        }))
+      );
+      setSavedMsg('Category budget allocations saved.');
+      setTimeout(() => setSavedMsg(''), 2500);
+      await onDataChanged?.();
+    } catch (err) {
+      setErrMsg(err.message);
+    } finally {
+      setSavingCats(false);
+    }
   };
 
   const actualByCat = new Map(
@@ -65,52 +88,74 @@ export default function Budget({ analytics, lang, onDataChanged }) {
   const catAllocSum = allocations
     .filter((a) => !a.is_land_cost)
     .reduce((s, a) => s + Number(a.allocated_amount || 0), 0);
+  const totalSpent = analytics?.kpis?.total_spent || 0;
 
-  if (loading) return <div className="apple-card p-10 text-center text-sm text-[#86868B]">Loading budget planner...</div>;
+  if (loading) return <div className="erp-card p-10 text-center text-sm text-[#86868B]">Loading budget planner...</div>;
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight text-[#1D1D1F]">
-          {L('Budget Management (₹65,00,000 Construction)', 'பட்ஜெட் மேலாண்மை (₹65,00,000)')}
-        </h1>
-        <p className="text-sm text-[#6E6E73]">
-          {L(
-            'Allocate and monitor your ₹65,00,000 construction budget across floors and categories (Land cost excluded).',
-            'நிலத்தின் விலையைத் தவிர்த்து ₹65,00,000 கட்டுமான பட்ஜெட்டை தளங்கள் மற்றும் வகைகள் வாரியாக திட்டமிடவும்.'
-          )}
-        </p>
+      <PageHeader
+        eyebrow={L('Financial Planning', 'நிதி திட்டமிடல்')}
+        title={L('Budget Management (₹65,00,000 Construction)', 'பட்ஜெட் மேலாண்மை (₹65,00,000)')}
+        subtitle={L(
+          'Allocate and monitor your ₹65,00,000 construction budget across floors and categories (Land cost excluded).',
+          'நிலத்தின் விலையைத் தவிர்த்து ₹65,00,000 கட்டுமான பட்ஜெட்டை தளங்கள் மற்றும் வகைகள் வாரியாக திட்டமிடவும்.'
+        )}
+      />
+
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <StatTile label="Total Floor Allocations" value={formatINR(floorAllocSum)} tone={floorAllocSum === 6500000 ? 'green' : 'blue'} />
+        <StatTile label="Category Targets Sum" value={formatINR(catAllocSum)} tone="blue" />
+        <StatTile label="Actual Construction Spent" value={formatINR(totalSpent)} tone={totalSpent > 6500000 ? 'red' : 'default'} />
       </div>
 
       {savedMsg && (
         <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-medium text-emerald-800">
-          <CheckCircle2 className="h-4 w-4" />
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
           <span>{savedMsg}</span>
         </div>
       )}
 
+      {errMsg && (
+        <div className="flex items-center gap-2 rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 text-xs font-medium text-red-700">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span>{errMsg}</span>
+        </div>
+      )}
+
       {/* Floor Budget Allocations */}
-      <div className="apple-card p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <h2 className="text-base font-semibold flex items-center gap-2">
+      <SectionCard
+        title={
+          <span className="inline-flex items-center gap-2">
             <Sliders className="h-4 w-4 text-[#0071E3]" />
             {L('Floor-wise Budget Allocations', 'தள வாரியான பட்ஜெட் ஒதுக்கீடு')}
-          </h2>
-          <span className="text-xs text-[#6E6E73] tabular-nums">
-            Total Floor Allocations: <strong>{formatINR(floorAllocSum)}</strong> / ₹65,00,000
           </span>
-        </div>
-
+        }
+        subtitle="Target split: Ground ₹24L • First ₹20L • Second ₹15L • Common ₹6L"
+        action={
+          <span className="text-xs text-[#6E6E73] tabular-nums">
+            Allocated: <strong>{formatINR(floorAllocSum)}</strong> / ₹65,00,000
+          </span>
+        }
+      >
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {floors.map((fl) => {
             const actual = actualByFloor.get(Number(fl.id)) || 0;
+            const alloc = Number(fl.budget_allocation || 0);
+            const pct = alloc > 0 ? Math.min(100, (actual / alloc) * 100) : 0;
             return (
-              <div key={fl.id} className="rounded-2xl bg-[#F5F5F7] p-4 space-y-2.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-sm font-semibold">{L(fl.name_en, fl.name_ta)}</span>
+              <div key={fl.id} className="rounded-2xl bg-[#F5F5F7] p-4 space-y-2.5 border border-black/[0.04]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[#1D1D1F]">{L(fl.name_en, fl.name_ta)}</span>
                   <span className="text-xs text-[#6E6E73] tabular-nums">
-                    Actual: <strong>{formatINR(actual)}</strong>
+                    Actual: <strong>{formatINR(actual)}</strong> ({pct.toFixed(0)}%)
                   </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-white overflow-hidden">
+                  <div
+                    className={`h-full rounded-full ${actual > alloc ? 'bg-[#FF3B30]' : 'bg-[#0071E3]'}`}
+                    style={{ width: `${pct}%` }}
+                  />
                 </div>
                 <div className="flex items-center gap-2">
                   <input
@@ -123,41 +168,33 @@ export default function Budget({ analytics, lang, onDataChanged }) {
                         prev.map((x) => (x.id === fl.id ? { ...x, budget_allocation: e.target.value } : x))
                       )
                     }
-                    className="apple-input tabular-nums"
+                    className="apple-input tabular-nums bg-white"
                   />
-                  <button
-                    type="button"
+                  <Button
+                    size="sm"
                     onClick={() => handleSaveFloor(fl)}
-                    className="rounded-xl bg-[#0071E3] px-3.5 py-2 text-xs font-medium text-white shrink-0"
+                    disabled={savingFloorId === fl.id}
                   >
-                    Save
-                  </button>
+                    {savingFloorId === fl.id ? 'Saving...' : 'Save'}
+                  </Button>
                 </div>
               </div>
             );
           })}
         </div>
-      </div>
+      </SectionCard>
 
       {/* Category Budget Allocations */}
-      <div className="apple-card overflow-hidden">
-        <div className="px-5 py-4 border-b border-[#E5E5EA] flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-          <div>
-            <h2 className="text-base font-semibold">
-              {L('Category-wise Budget Targets', 'வகை வாரியான பட்ஜெட் இலக்கு')}
-            </h2>
-            <p className="text-xs text-[#86868B] tabular-nums">
-              Sum of Construction Category Targets: <strong>{formatINR(catAllocSum)}</strong>
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={handleSaveCategories}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-[#0071E3] px-4 py-2 text-xs font-medium text-white"
-          >
-            <Save className="h-3.5 w-3.5" /> Save Category Targets
-          </button>
-        </div>
+      <SectionCard
+        title={L('Category-wise Budget Targets', 'வகை வாரியான பட்ஜெட் இலக்கு')}
+        subtitle={`Sum of Construction Category Targets: ${formatINR(catAllocSum)}`}
+        action={
+          <Button size="sm" onClick={handleSaveCategories} disabled={savingCats}>
+            <Save className="h-3.5 w-3.5" /> {savingCats ? 'Saving...' : 'Save Category Targets'}
+          </Button>
+        }
+        noPadding
+      >
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
@@ -173,10 +210,8 @@ export default function Budget({ analytics, lang, onDataChanged }) {
                 const actual = actualByCat.get(Number(a.category_id)) || 0;
                 const variance = Number(a.allocated_amount || 0) - actual;
                 return (
-                  <tr key={a.category_id}>
-                    <td className="py-2.5 px-4 font-medium">
-                      {L(a.name_en, a.name_ta)}
-                    </td>
+                  <tr key={a.category_id} className="hover:bg-[#F5F5F7]/40 transition">
+                    <td className="py-2.5 px-4 font-medium text-[#1D1D1F]">{L(a.name_en, a.name_ta)}</td>
                     <td className="py-2.5 px-4 text-right w-48">
                       <input
                         type="number"
@@ -193,16 +228,18 @@ export default function Budget({ analytics, lang, onDataChanged }) {
                             )
                           )
                         }
-                        className="apple-input text-right !py-1 text-xs disabled:bg-[#F5F5F7]"
+                        className="apple-input text-right text-xs disabled:bg-[#F5F5F7]"
                       />
                     </td>
                     <td className="py-2.5 px-4 text-right text-xs font-semibold">{formatINR(actual)}</td>
-                    <td
-                      className={`py-2.5 px-4 text-right text-xs font-semibold ${
-                        variance < 0 && !a.is_land_cost ? 'text-red-600' : 'text-emerald-700'
-                      }`}
-                    >
-                      {a.is_land_cost ? 'Excluded' : formatINR(variance)}
+                    <td className="py-2.5 px-4 text-right text-xs font-semibold">
+                      {a.is_land_cost ? (
+                        <StatusBadge status="info">Excluded</StatusBadge>
+                      ) : variance < 0 ? (
+                        <StatusBadge status="unpaid">{formatINR(variance)}</StatusBadge>
+                      ) : (
+                        <StatusBadge status="paid">{formatINR(variance)}</StatusBadge>
+                      )}
                     </td>
                   </tr>
                 );
@@ -210,7 +247,7 @@ export default function Budget({ analytics, lang, onDataChanged }) {
             </tbody>
           </table>
         </div>
-      </div>
+      </SectionCard>
     </div>
   );
 }

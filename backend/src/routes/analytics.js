@@ -18,7 +18,20 @@ export function createAnalyticsRouter(db) {
       LIMIT 8
     `);
 
-    res.json({ ...summary, recent_expenses: recentExpenses });
+    const recentBills = await db.all(`
+      SELECT b.id, b.expense_id, b.original_filename, b.bill_type, b.mime_type,
+             b.file_size, b.storage_provider, b.uploaded_at,
+             e.item_name AS expense_item_name, e.total_amount AS expense_total_amount,
+             f.name_en AS floor_name_en
+      FROM bills_attachments b
+      LEFT JOIN expenses e ON e.id = b.expense_id AND e.is_deleted = FALSE
+      LEFT JOIN floors f ON f.id = e.floor_id
+      WHERE b.is_deleted = FALSE
+      ORDER BY b.uploaded_at DESC, b.id DESC
+      LIMIT 6
+    `);
+
+    res.json({ ...summary, recent_expenses: recentExpenses, recent_bills: recentBills });
   });
 
   router.get('/floors/summary', async (_req, res) => {

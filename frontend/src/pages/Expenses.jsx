@@ -8,14 +8,24 @@ import {
   Upload,
   FileText,
   AlertCircle,
-  X,
   CheckCircle2,
   History,
+  ReceiptIndianRupee,
 } from 'lucide-react';
 import { api, fetchProtectedBlob } from '../services/api';
 import { formatINR, formatDateDisplay, todayISO } from '../utils/format';
 import { useLabel } from '../i18n/translations';
 import ConfirmModal from '../components/ConfirmModal';
+import {
+  Button,
+  EmptyState,
+  FormField,
+  Modal,
+  PageHeader,
+  SectionCard,
+  StatTile,
+  StatusBadge,
+} from '../components/ui';
 
 const UNITS = ['Bags', 'Tons', 'Kg', 'CFT', 'Brass', 'Loads', 'Units', 'Nos', 'Sq.ft', 'Litres', 'Days', 'Lumpsum'];
 const PAYMENT_METHODS = ['Cash', 'UPI', 'Bank Transfer', 'Cheque', 'Card', 'Credit'];
@@ -31,12 +41,12 @@ function emptyForm(categories, floors, defaultFloorId = '') {
     unit: 'Bags',
     unit_price: '',
     payment_method: 'UPI',
+    payment_status: 'Paid', // 'Paid' | 'Partial' | 'Unpaid'
     paid_amount: '',
     bill_number: '',
     notes: '',
     is_historical: false,
     add_to_inventory: true,
-    pay_full: true,
   };
 }
 
@@ -51,7 +61,15 @@ export default function Expenses({
 }) {
   const L = useLabel(lang);
   const [expenses, setExpenses] = useState([]);
-  const [summary, setSummary] = useState({ count: 0, total_amount: 0, paid_amount: 0, partial_pending_amount: 0, unpaid_amount: 0, pending_amount: 0 });
+  const [suppliers, setSuppliers] = useState([]);
+  const [summary, setSummary] = useState({
+    count: 0,
+    total_amount: 0,
+    paid_amount: 0,
+    partial_pending_amount: 0,
+    unpaid_amount: 0,
+    pending_amount: 0,
+  });
   const [loading, setLoading] = useState(true);
   const [filters, setFilters] = useState({
     search: '',
@@ -82,14 +100,15 @@ export default function Expenses({
   const [payNote, setPayNote] = useState('');
 
   const [deleteTarget, setDeleteTarget] = useState(null);
-  const [previewBill, setPreviewBill] = useState(null); // { bill, blobUrl }
+  const [previewBill, setPreviewBill] = useState(null);
 
   const loadExpenses = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await api.getExpenses(filters);
+      const [data, supData] = await Promise.all([api.getExpenses(filters), api.getSuppliers()]);
       setExpenses(data.expenses || []);
       setSummary(data.summary || {});
+      setSuppliers(supData.suppliers || []);
     } finally {
       setLoading(false);
     }
@@ -125,9 +144,15 @@ export default function Expenses({
   const qtyNum = Number(form.quantity || 0);
   const priceNum = Number(form.unit_price || 0);
   const autoTotal = Math.round((qtyNum * priceNum + Number.EPSILON) * 100) / 100;
-  const effectivePaid = form.pay_full
-    ? autoTotal
-    : Math.min(autoTotal, Math.max(0, Number(form.paid_amount || 0)));
+
+  let effectivePaid = 0;
+  if (form.payment_status === 'Paid') {
+    effectivePaid = autoTotal;
+  } else if (form.payment_status === 'Unpaid') {
+    effectivePaid = 0;
+  } else {
+    effectivePaid = Math.min(autoTotal, Math.max(0, Number(form.paid_amount || 0)));
+  }
   const effectivePending = Math.max(0, Math.round((autoTotal - effectivePaid + Number.EPSILON) * 100) / 100);
 
   const handleOpenEdit = (item) => {
@@ -142,12 +167,12 @@ export default function Expenses({
       unit: item.unit,
       unit_price: item.unit_price,
       payment_method: item.payment_method,
+      payment_status: item.payment_status || (item.pending_amount === 0 ? 'Paid' : item.paid_amount > 0 ? 'Partial' : 'Unpaid'),
       paid_amount: item.paid_amount,
       bill_number: item.bill_number || '',
       notes: item.notes || '',
       is_historical: Boolean(item.is_historical),
       add_to_inventory: false,
-      pay_full: item.pending_amount === 0 && item.total_amount > 0,
     });
     setBillFile(null);
     setErrorMsg('');
@@ -157,24 +182,34 @@ export default function Expenses({
 
   const handleSubmit = async (e, allowDuplicate = false) => {
     e?.preventDefault();
+    if (submitting) return;
     setErrorMsg('');
     setDupWarning(null);
-    setSubmitting(true);
 
+    if (!form.expense_date || !form.floor_id || !form.category_id || !String(form.item_name || '').trim()) {
+      setErrorMsg('Please fill in Expense Date, Floor, Category, and Item Name.');
+      return;
+    }
+    if (qtyNum <= 0 || priceNum < 0) {
+      setErrorMsg('Quantity must be greater than 0 and Unit Price cannot be negative.');
+      return;
+    }
+
+    setSubmitting(true);
     try {
       const payload = {
         expense_date: form.expense_date,
         floor_id: Number(form.floor_id),
         category_id: Number(form.category_id),
-        item_name: form.item_name,
-        supplier_name: form.supplier_name,
+        item_name: form.item_name.trim(),
+        supplier_name: form.supplier_name.trim(),
         quantity: qtyNum,
         unit: form.unit,
         unit_price: priceNum,
         payment_method: form.payment_method,
         paid_amount: effectivePaid,
-        bill_number: form.bill_number,
-        notes: form.notes,
+        bill_number: form.bill_number.trim(),
+        notes: form.notes.trim(),
         is_historical: form.is_historical,
         add_to_inventory: form.add_to_inventory,
         allow_duplicate: allowDuplicate,
@@ -195,11 +230,10 @@ export default function Expenses({
           fd.append('bill_date', form.expense_date || '');
           await api.uploadBill(fd);
         } catch (billErr) {
-          // Switch modal into edit mode for the already-saved expense so retrying does not duplicate it
           setEditingItem(savedExpense);
           await loadExpenses();
           await onDataChanged?.();
-          setErrorMsg(`Expense saved (#${savedExpense.id}), but bill upload failed: ${billErr.message}`);
+          setErrorMsg(`Expense #${savedExpense.id} saved, but bill upload failed: ${billErr.message}`);
           return;
         }
       }
@@ -236,116 +270,100 @@ export default function Expenses({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#1D1D1F]">
-            {L('Expense Management', 'செலவு மேலாண்மை')}
-          </h1>
-          <p className="text-sm text-[#6E6E73]">
-            {L(
-              'Floor-tagged expenses, auto Quantity × Price, Paid/Pending/Unpaid split & duplicate bill blocking.',
-              'தளம் வாரியான செலவுகள், அளவு × விலை, செலுத்திய/நிலுவை தொகை & நகல் ரசீது தடுப்பு.'
-            )}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditingItem(null);
-            setForm(emptyForm(categories, floors, filters.floor_id));
-            setBillFile(null);
-            setErrorMsg('');
-            setDupWarning(null);
-            setModalOpen(true);
-          }}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-[#0071E3] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#0062C4]"
-        >
-          <Plus className="h-4 w-4" />
-          {L('Add Expense / Bill', 'செலவு / ரசீது சேர்')}
-        </button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title={L('Expense Management', 'செலவு மேலாண்மை')}
+        subtitle={L(
+          'Floor-tagged expenses, auto Quantity × Price, Paid / Partial / Unpaid split & duplicate bill blocking.',
+          'தளம் வாரியான செலவுகள், அளவு × விலை, செலுத்திய/நிலுவை தொகை & நகல் ரசீது தடுப்பு.'
+        )}
+        actions={
+          <Button
+            onClick={() => {
+              setEditingItem(null);
+              setForm(emptyForm(categories, floors, filters.floor_id));
+              setBillFile(null);
+              setErrorMsg('');
+              setDupWarning(null);
+              setModalOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            {L('Add Expense / Bill', 'செலவு / ரசீது சேர்')}
+          </Button>
+        }
+      />
 
       {/* Summary Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <div className="apple-card p-4">
-          <span className="text-xs text-[#6E6E73]">{L('Filtered Total', 'மொத்த செலவு')} ({summary.count})</span>
-          <p className="text-lg font-bold tabular-nums mt-1">{formatINR(summary.total_amount)}</p>
-        </div>
-        <div className="apple-card p-4">
-          <span className="text-xs text-emerald-700">{L('Paid Amount', 'செலுத்திய தொகை')}</span>
-          <p className="text-lg font-bold tabular-nums text-emerald-700 mt-1">{formatINR(summary.paid_amount)}</p>
-        </div>
-        <div className="apple-card p-4">
-          <span className="text-xs text-amber-700">{L('Partial Pending', 'பகுதி நிலுவை')}</span>
-          <p className="text-lg font-bold tabular-nums text-amber-700 mt-1">
-            {formatINR(summary.partial_pending_amount)}
-          </p>
-        </div>
-        <div className="apple-card p-4">
-          <span className="text-xs text-red-700">{L('Completely Unpaid', 'செலுத்தாத தொகை')}</span>
-          <p className="text-lg font-bold tabular-nums text-red-700 mt-1">{formatINR(summary.unpaid_amount)}</p>
-        </div>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+        <StatTile label={`${L('Filtered Total', 'மொத்த செலவு')} (${summary.count})`} value={formatINR(summary.total_amount)} />
+        <StatTile label={L('Paid Amount', 'செலுத்திய தொகை')} value={formatINR(summary.paid_amount)} tone="green" />
+        <StatTile label={L('Partial Pending', 'பகுதி நிலுவை')} value={formatINR(summary.partial_pending_amount)} tone="amber" />
+        <StatTile label={L('Completely Unpaid', 'செலுத்தாத தொகை')} value={formatINR(summary.unpaid_amount)} tone="red" />
       </div>
 
       {/* Filters */}
-      <div className="apple-card p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
-        <div className="relative">
-          <Search className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
+      <SectionCard>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+          <div className="relative">
+            <Search className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              placeholder={L('Search item, supplier, bill #...', 'பொருள், சப்ளையர், பில்...')}
+              value={filters.search}
+              onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
+              className="apple-input !pl-9"
+            />
+          </div>
+          <select
+            value={filters.floor_id}
+            onChange={(e) => setFilters((f) => ({ ...f, floor_id: e.target.value }))}
+            className="apple-input"
+          >
+            <option value="">{L('All Floors', 'அனைத்து தளங்கள்')}</option>
+            {floors.map((fl) => (
+              <option key={fl.id} value={fl.id}>{L(fl.name_en, fl.name_ta)}</option>
+            ))}
+          </select>
+          <select
+            value={filters.category_id}
+            onChange={(e) => setFilters((f) => ({ ...f, category_id: e.target.value }))}
+            className="apple-input"
+          >
+            <option value="">{L('All 18 Categories', 'அனைத்து 18 வகைகள்')}</option>
+            {categories.map((c) => (
+              <option key={c.id} value={c.id}>{L(c.name_en, c.name_ta)}</option>
+            ))}
+          </select>
+          <select
+            value={filters.payment_status}
+            onChange={(e) => setFilters((f) => ({ ...f, payment_status: e.target.value }))}
+            className="apple-input"
+          >
+            <option value="">{L('All Statuses', 'அனைத்து நிலைகள்')}</option>
+            <option value="Paid">Paid</option>
+            <option value="Partial">Partial Pending</option>
+            <option value="Unpaid">Unpaid</option>
+          </select>
           <input
-            type="text"
-            placeholder={L('Search item, supplier, bill #...', 'பொருள், சப்ளையர், பில்...')}
-            value={filters.search}
-            onChange={(e) => setFilters((f) => ({ ...f, search: e.target.value }))}
-            className="apple-input !pl-9"
+            type="month"
+            value={filters.month}
+            onChange={(e) => setFilters((f) => ({ ...f, month: e.target.value }))}
+            className="apple-input"
           />
         </div>
-        <select
-          value={filters.floor_id}
-          onChange={(e) => setFilters((f) => ({ ...f, floor_id: e.target.value }))}
-          className="apple-input"
-        >
-          <option value="">{L('All Floors', 'அனைத்து தளங்கள்')}</option>
-          {floors.map((fl) => (
-            <option key={fl.id} value={fl.id}>{L(fl.name_en, fl.name_ta)}</option>
-          ))}
-        </select>
-        <select
-          value={filters.category_id}
-          onChange={(e) => setFilters((f) => ({ ...f, category_id: e.target.value }))}
-          className="apple-input"
-        >
-          <option value="">{L('All 18 Categories', 'அனைத்து 18 வகைகள்')}</option>
-          {categories.map((c) => (
-            <option key={c.id} value={c.id}>{L(c.name_en, c.name_ta)}</option>
-          ))}
-        </select>
-        <select
-          value={filters.payment_status}
-          onChange={(e) => setFilters((f) => ({ ...f, payment_status: e.target.value }))}
-          className="apple-input"
-        >
-          <option value="">{L('All Statuses', 'அனைத்து நிலைகள்')}</option>
-          <option value="Paid">Paid</option>
-          <option value="Partial">Partial Pending</option>
-          <option value="Unpaid">Unpaid</option>
-        </select>
-        <input
-          type="month"
-          value={filters.month}
-          onChange={(e) => setFilters((f) => ({ ...f, month: e.target.value }))}
-          className="apple-input"
-        />
-      </div>
+      </SectionCard>
 
-      {/* Table */}
-      <div className="apple-card overflow-hidden">
+      {/* Expense Ledger */}
+      <SectionCard noPadding>
         {loading ? (
           <div className="p-10 text-center text-sm text-[#86868B]">Loading expenses...</div>
         ) : expenses.length === 0 ? (
-          <div className="p-12 text-center">
-            <p className="text-sm font-medium">{L('No expense entries found', 'செலவு பதிவுகள் இல்லை')}</p>
-          </div>
+          <EmptyState
+            icon={ReceiptIndianRupee}
+            title={L('No expense entries found', 'செலவு பதிவுகள் இல்லை')}
+            description={L('Add your first construction expense or clear filters.', 'புதிய கட்டுமான செலவு சேர்க்கவும்.')}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
@@ -363,7 +381,7 @@ export default function Expenses({
               </thead>
               <tbody className="divide-y divide-[#F2F2F7] text-sm">
                 {expenses.map((e) => (
-                  <tr key={e.id} className="hover:bg-[#F5F5F7]/50">
+                  <tr key={e.id} className="hover:bg-[#F5F5F7]/50 transition">
                     <td className="py-3 px-4 whitespace-nowrap text-xs tabular-nums">
                       <div>{formatDateDisplay(e.expense_date)}</div>
                       {Boolean(e.is_historical) && (
@@ -377,8 +395,8 @@ export default function Expenses({
                         {L(e.floor_name_en, e.floor_name_ta)}
                       </span>
                       <div className="text-xs text-[#6E6E73] flex items-center gap-1.5">
-                        <span className="h-2 w-2 rounded-full" style={{ backgroundColor: e.color_hex || '#0071E3' }} />
-                        {L(e.category_name_en, e.category_name_ta)}
+                        <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: e.color_hex || '#0071E3' }} />
+                        <span className="truncate max-w-[160px]">{L(e.category_name_en, e.category_name_ta)}</span>
                       </div>
                     </td>
                     <td className="py-3 px-4">
@@ -387,19 +405,21 @@ export default function Expenses({
                         {e.supplier_name || '—'} {e.bill_number ? `• #${e.bill_number}` : ''}
                       </div>
                     </td>
-                    <td className="py-3 px-4 text-right text-xs tabular-nums">
+                    <td className="py-3 px-4 text-right text-xs tabular-nums whitespace-nowrap">
                       {e.quantity} {e.unit} × {formatINR(e.unit_price, { decimals: 2 })}
                     </td>
-                    <td className="py-3 px-4 text-right font-semibold tabular-nums">{formatINR(e.total_amount)}</td>
-                    <td className="py-3 px-4 text-right tabular-nums">
+                    <td className="py-3 px-4 text-right font-semibold tabular-nums whitespace-nowrap">
+                      {formatINR(e.total_amount)}
+                    </td>
+                    <td className="py-3 px-4 text-right tabular-nums whitespace-nowrap">
                       <div className="text-xs font-medium text-emerald-700">{formatINR(e.paid_amount)}</div>
                       {e.pending_amount > 0 ? (
                         <div className="text-[11px] font-medium text-red-600">Due: {formatINR(e.pending_amount)}</div>
                       ) : (
-                        <span className="text-[10px] text-[#86868B]">{e.payment_method}</span>
+                        <StatusBadge status={e.payment_status} />
                       )}
                     </td>
-                    <td className="py-3 px-4 text-center">
+                    <td className="py-3 px-4 text-center whitespace-nowrap">
                       {e.bills?.length > 0 ? (
                         <div className="flex items-center justify-center gap-1">
                           {e.bills.map((b) => (
@@ -407,7 +427,7 @@ export default function Expenses({
                               key={b.id}
                               type="button"
                               onClick={() => openBillPreview(b)}
-                              className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2 py-1 text-[11px] font-medium text-[#0071E3]"
+                              className="inline-flex items-center gap-1 rounded-lg bg-blue-50 px-2.5 py-1 text-[11px] font-medium text-[#0071E3] hover:bg-blue-100"
                             >
                               <FileText className="h-3 w-3" /> View
                             </button>
@@ -438,6 +458,7 @@ export default function Expenses({
                           type="button"
                           onClick={() => handleOpenEdit(e)}
                           className="rounded-lg p-1.5 text-[#0071E3] hover:bg-blue-50"
+                          title="Edit"
                         >
                           <Edit3 className="h-4 w-4" />
                         </button>
@@ -445,6 +466,7 @@ export default function Expenses({
                           type="button"
                           onClick={() => setDeleteTarget(e)}
                           className="rounded-lg p-1.5 text-[#FF3B30] hover:bg-red-50"
+                          title="Delete"
                         >
                           <Trash2 className="h-4 w-4" />
                         </button>
@@ -456,335 +478,332 @@ export default function Expenses({
             </table>
           </div>
         )}
-      </div>
+      </SectionCard>
 
-      {/* Add / Edit Modal */}
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="apple-card w-full max-w-2xl p-6 shadow-2xl my-8 max-h-[92vh] overflow-y-auto">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-lg font-bold">
-                {editingItem ? L('Edit Expense Record', 'செலவு பதிவை திருத்து') : L('Add Construction Expense', 'புதிய கட்டுமான செலவு')}
-              </h2>
-              <button type="button" onClick={() => setModalOpen(false)}><X className="h-5 w-5" /></button>
+      {/* Redesigned Two-Column Desktop / One-Column Mobile Expense Modal */}
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editingItem ? L('Edit Expense Record', 'செலவு பதிவை திருத்து') : L('Add Construction Expense', 'புதிய கட்டுமான செலவு')}
+        subtitle={L('Auto-calculates Total = Quantity × Unit Price and validates duplicates', 'மொத்த தொகை தானாக கணக்கிடப்படும்')}
+        maxWidth="max-w-3xl"
+        footer={
+          <div className="flex items-center justify-end gap-2.5">
+            <Button type="button" variant="secondary" onClick={() => setModalOpen(false)}>
+              {L('Cancel', 'ரத்து')}
+            </Button>
+            <Button type="submit" form="expense-entry-form" disabled={submitting}>
+              <CheckCircle2 className="h-4 w-4" />
+              {submitting ? 'Saving...' : editingItem ? L('Update Expense', 'புதுப்பி') : L('Save Expense', 'சேமி')}
+            </Button>
+          </div>
+        }
+      >
+        <div className="space-y-4">
+          {errorMsg && (
+            <div className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          )}
+
+          {dupWarning && (
+            <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 space-y-2">
+              <div className="font-semibold">Possible Duplicate Expense Detected</div>
+              <p>{dupWarning.message}</p>
+              <div className="flex flex-wrap gap-2">
+                <Button size="sm" variant="primary" onClick={() => handleSubmit(null, true)}>
+                  Save Anyway (Separate Delivery)
+                </Button>
+                <Button size="sm" variant="secondary" onClick={() => setDupWarning(null)}>
+                  Cancel
+                </Button>
+              </div>
+            </div>
+          )}
+
+          <form id="expense-entry-form" onSubmit={(e) => handleSubmit(e, false)} className="space-y-4">
+            {/* Clean 2-column desktop, 1-column mobile */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <FormField label={L('Expense Date', 'செலவு தேதி')} required>
+                <input
+                  type="date"
+                  required
+                  value={form.expense_date}
+                  onChange={(e) => setForm({ ...form, expense_date: e.target.value })}
+                  className="apple-input"
+                />
+              </FormField>
+
+              <FormField label={L('Floor / Scope', 'தளம்')} required>
+                <select
+                  required
+                  value={form.floor_id}
+                  onChange={(e) => setForm({ ...form, floor_id: e.target.value })}
+                  className="apple-input"
+                >
+                  {floors.map((fl) => (
+                    <option key={fl.id} value={fl.id}>
+                      {fl.name_en} ({fl.name_ta})
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+
+              <FormField label={L('Category', 'வகை')} required>
+                <select
+                  required
+                  value={form.category_id}
+                  onChange={(e) => setForm({ ...form, category_id: e.target.value })}
+                  className="apple-input"
+                >
+                  {categories.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name_en} ({c.name_ta})
+                    </option>
+                  ))}
+                </select>
+              </FormField>
+
+              <FormField label={L('Item Name', 'பொருள் பெயர்')} required>
+                <input
+                  type="text"
+                  required
+                  placeholder="e.g., Ultratech OPC 53 Cement"
+                  value={form.item_name}
+                  onChange={(e) => setForm({ ...form, item_name: e.target.value })}
+                  className="apple-input"
+                />
+              </FormField>
+
+              <FormField label={L('Supplier Name', 'சப்ளையர் பெயர்')}>
+                <input
+                  type="text"
+                  list="supplier-suggestions"
+                  placeholder="e.g., Sri Murugan Hardwares"
+                  value={form.supplier_name}
+                  onChange={(e) => setForm({ ...form, supplier_name: e.target.value })}
+                  className="apple-input"
+                />
+                <datalist id="supplier-suggestions">
+                  {suppliers.map((s) => (
+                    <option key={s.id} value={s.name} />
+                  ))}
+                </datalist>
+              </FormField>
+
+              <FormField label={L('Bill / Invoice Number', 'பில் எண்')}>
+                <input
+                  type="text"
+                  placeholder="e.g., INV-2026-041"
+                  value={form.bill_number}
+                  onChange={(e) => setForm({ ...form, bill_number: e.target.value })}
+                  className="apple-input"
+                />
+              </FormField>
             </div>
 
-            {errorMsg && (
-              <div className="mb-4 flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
-
-            {dupWarning && (
-              <div className="mb-4 rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 space-y-2">
-                <div className="font-semibold">Possible Duplicate Expense Detected</div>
-                <p>{dupWarning.message}</p>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    onClick={() => handleSubmit(null, true)}
-                    className="rounded-lg bg-amber-600 px-3 py-1.5 text-white font-medium"
-                  >
-                    Save Anyway (Separate Delivery)
-                  </button>
-                  <button type="button" onClick={() => setDupWarning(null)} className="rounded-lg bg-white border px-3 py-1.5">
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            )}
-
-            <form onSubmit={(e) => handleSubmit(e, false)} className="space-y-4">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">
-                    {L('Expense Date', 'செலவு தேதி')} *
-                  </label>
-                  <input
-                    type="date"
-                    required
-                    value={form.expense_date}
-                    onChange={(e) => setForm({ ...form, expense_date: e.target.value })}
-                    className="apple-input"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">
-                    {L('Floor / Scope', 'தளம்')} *
-                  </label>
-                  <select
-                    required
-                    value={form.floor_id}
-                    onChange={(e) => setForm({ ...form, floor_id: e.target.value })}
-                    className="apple-input"
-                  >
-                    {floors.map((fl) => (
-                      <option key={fl.id} value={fl.id}>
-                        {fl.name_en} ({fl.name_ta})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">
-                    {L('Category', 'வகை')} *
-                  </label>
-                  <select
-                    required
-                    value={form.category_id}
-                    onChange={(e) => setForm({ ...form, category_id: e.target.value })}
-                    className="apple-input"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name_en} ({c.name_ta})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">{L('Item Name', 'பொருள்')} *</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g., Ultratech OPC 53 Cement"
-                    value={form.item_name}
-                    onChange={(e) => setForm({ ...form, item_name: e.target.value })}
-                    className="apple-input"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">{L('Supplier Name', 'சப்ளையர்')}</label>
-                  <input
-                    type="text"
-                    placeholder="e.g., Sri Murugan Hardwares"
-                    value={form.supplier_name}
-                    onChange={(e) => setForm({ ...form, supplier_name: e.target.value })}
-                    className="apple-input"
-                  />
-                </div>
-              </div>
-
-              <div className="rounded-2xl bg-[#F5F5F7] p-4 grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">Quantity *</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
-                    value={form.quantity}
-                    onChange={(e) => setForm({ ...form, quantity: e.target.value })}
-                    className="apple-input"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">Unit</label>
-                  <select value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="apple-input">
-                    {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">Unit Price (₹) *</label>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    required
-                    value={form.unit_price}
-                    onChange={(e) => setForm({ ...form, unit_price: e.target.value })}
-                    className="apple-input"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">Total (Auto)</label>
-                  <div className="apple-input bg-white/80 font-bold text-[#0071E3] tabular-nums">
-                    {formatINR(autoTotal, { decimals: 2 })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">Payment Method</label>
-                  <select
-                    value={form.payment_method}
-                    onChange={(e) => setForm({ ...form, payment_method: e.target.value })}
-                    className="apple-input"
-                  >
-                    {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
-                  </select>
-                </div>
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-xs font-medium text-[#6E6E73]">Paid Amount (₹)</label>
-                    <label className="inline-flex items-center gap-1 text-[11px] text-[#0071E3] cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={form.pay_full}
-                        onChange={(e) =>
-                          setForm({ ...form, pay_full: e.target.checked, paid_amount: e.target.checked ? autoTotal : form.paid_amount })
-                        }
-                      />
-                      Full Paid
-                    </label>
-                  </div>
-                  <input
-                    type="number"
-                    step="0.01"
-                    min="0"
-                    max={autoTotal}
-                    disabled={form.pay_full}
-                    value={form.pay_full ? autoTotal : form.paid_amount}
-                    onChange={(e) => setForm({ ...form, paid_amount: e.target.value })}
-                    className="apple-input disabled:bg-[#F5F5F7]"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">Pending Amount</label>
-                  <div className={`apple-input font-semibold tabular-nums ${effectivePending > 0 ? 'text-red-600' : 'text-emerald-700'}`}>
-                    {formatINR(effectivePending, { decimals: 2 })}
-                  </div>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">Bill / Invoice #</label>
-                  <input
-                    type="text"
-                    value={form.bill_number}
-                    onChange={(e) => setForm({ ...form, bill_number: e.target.value })}
-                    className="apple-input"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">Attach Bill / Invoice</label>
-                  <div className="flex gap-2">
-                    <select value={billType} onChange={(e) => setBillType(e.target.value)} className="apple-input !w-32 text-xs">
-                      <option value="bill_photo">Bill Photo</option>
-                      <option value="pdf_invoice">PDF Invoice</option>
-                      <option value="payment_screenshot">UPI Shot</option>
-                    </select>
-                    <label className="apple-input flex items-center gap-2 cursor-pointer text-xs text-[#0071E3] truncate">
-                      <Upload className="h-3.5 w-3.5 shrink-0" />
-                      <span className="truncate">{billFile ? billFile.name : 'Choose file'}</span>
-                      <input
-                        type="file"
-                        accept="image/*,application/pdf"
-                        className="hidden"
-                        onChange={(e) => setBillFile(e.target.files?.[0] || null)}
-                      />
-                    </label>
-                  </div>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Notes</label>
-                <textarea rows="2" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} className="apple-input" />
-              </div>
-
-              <div className="flex flex-wrap gap-5 text-xs text-[#424245]">
-                <label className="inline-flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={form.is_historical}
-                    onChange={(e) => setForm({ ...form, is_historical: e.target.checked })}
-                  />
-                  Mark as Historical Record
-                </label>
-                {!editingItem && (
-                  <label className="inline-flex items-center gap-2 cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={form.add_to_inventory}
-                      onChange={(e) => setForm({ ...form, add_to_inventory: e.target.checked })}
-                    />
-                    Sync quantity to Material Inventory
-                  </label>
-                )}
-              </div>
-
-              <div className="flex justify-end gap-2.5 pt-2 border-t border-[#E5E5EA]">
-                <button type="button" onClick={() => setModalOpen(false)} className="rounded-xl border border-[#D2D2D7] px-4 py-2 text-sm">
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="inline-flex items-center gap-2 rounded-xl bg-[#0071E3] px-5 py-2 text-sm font-medium text-white disabled:opacity-60"
-                >
-                  <CheckCircle2 className="h-4 w-4" />
-                  {submitting ? 'Saving...' : editingItem ? 'Update Expense' : 'Save Expense'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
-
-      {/* Pay Pending Modal */}
-      {payModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-xs p-4">
-          <div className="apple-card w-full max-w-md p-6 shadow-2xl">
-            <h3 className="text-base font-bold mb-1">Record Payment</h3>
-            <p className="text-xs text-[#6E6E73] mb-4">
-              {payModal.item_name} • Pending: <strong>{formatINR(payModal.pending_amount)}</strong>
-            </p>
-            <form onSubmit={handleRecordFollowUpPayment} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Amount (₹)</label>
+            {/* Quantity, Unit, Unit Price, Total */}
+            <div className="rounded-2xl bg-[#F5F5F7] p-4 grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5">
+              <FormField label={L('Quantity', 'அளவு')} required>
                 <input
                   type="number"
                   step="0.01"
                   min="0.01"
-                  max={payModal.pending_amount}
                   required
-                  value={payAmount}
-                  onChange={(e) => setPayAmount(e.target.value)}
+                  value={form.quantity}
+                  onChange={(e) => setForm({ ...form, quantity: e.target.value })}
                   className="apple-input"
                 />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Method</label>
-                <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="apple-input">
-                  {PAYMENT_METHODS.filter((m) => m !== 'Credit').map((m) => <option key={m} value={m}>{m}</option>)}
+              </FormField>
+              <FormField label={L('Unit', 'அலகு')}>
+                <select value={form.unit} onChange={(e) => setForm({ ...form, unit: e.target.value })} className="apple-input">
+                  {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
                 </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Note</label>
-                <input type="text" value={payNote} onChange={(e) => setPayNote(e.target.value)} className="apple-input" />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setPayModal(null)} className="rounded-xl border px-4 py-2 text-sm">Cancel</button>
-                <button type="submit" className="rounded-xl bg-[#34C759] px-4 py-2 text-sm font-medium text-white">Confirm Payment</button>
-              </div>
-            </form>
-          </div>
+              </FormField>
+              <FormField label={L('Unit Price (₹)', 'விலை (₹)')} required>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  required
+                  placeholder="0.00"
+                  value={form.unit_price}
+                  onChange={(e) => setForm({ ...form, unit_price: e.target.value })}
+                  className="apple-input"
+                />
+              </FormField>
+              <FormField label={L('Total (Auto)', 'மொத்தம்')}>
+                <div className="apple-input flex items-center bg-white/90 font-bold text-[#0071E3] tabular-nums">
+                  {formatINR(autoTotal, { decimals: 2 })}
+                </div>
+              </FormField>
+            </div>
+
+            {/* Payment Method, Status, Paid, Pending */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <FormField label={L('Payment Method', 'கட்டண முறை')}>
+                <select
+                  value={form.payment_method}
+                  onChange={(e) => setForm({ ...form, payment_method: e.target.value })}
+                  className="apple-input"
+                >
+                  {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </FormField>
+
+              <FormField label={L('Payment Status', 'கட்டண நிலை')}>
+                <select
+                  value={form.payment_status}
+                  onChange={(e) => {
+                    const st = e.target.value;
+                    setForm({
+                      ...form,
+                      payment_status: st,
+                      paid_amount: st === 'Paid' ? autoTotal : st === 'Unpaid' ? 0 : form.paid_amount,
+                    });
+                  }}
+                  className="apple-input"
+                >
+                  <option value="Paid">{L('Paid (Full Amount)', 'முழுவதும் செலுத்தியது')}</option>
+                  <option value="Partial">{L('Partial Payment', 'பகுதி கட்டணம்')}</option>
+                  <option value="Unpaid">{L('Unpaid / Credit', 'செலுத்தாதது')}</option>
+                </select>
+              </FormField>
+
+              <FormField label={L('Amount Paid (₹)', 'செலுத்திய தொகை (₹)')}>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0"
+                  max={autoTotal}
+                  disabled={form.payment_status !== 'Partial'}
+                  value={effectivePaid}
+                  onChange={(e) => setForm({ ...form, paid_amount: e.target.value })}
+                  className="apple-input tabular-nums"
+                />
+              </FormField>
+
+              <FormField label={L('Pending Amount', 'நிலுவை தொகை')}>
+                <div
+                  className={`apple-input flex items-center font-semibold tabular-nums ${
+                    effectivePending > 0 ? 'text-red-600 bg-red-50/50' : 'text-emerald-700 bg-emerald-50/50'
+                  }`}
+                >
+                  {formatINR(effectivePending, { decimals: 2 })}
+                </div>
+              </FormField>
+            </div>
+
+            {/* Bill Upload & Notes */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <FormField label={L('Bill / Receipt Upload', 'ரசீது பதிவேற்றம்')}>
+                <div className="flex gap-2">
+                  <select value={billType} onChange={(e) => setBillType(e.target.value)} className="apple-input !w-36 text-xs">
+                    <option value="bill_photo">Bill Photo</option>
+                    <option value="pdf_invoice">PDF Invoice</option>
+                    <option value="payment_screenshot">UPI Shot</option>
+                  </select>
+                  <label className="apple-input flex items-center gap-2 cursor-pointer text-xs text-[#0071E3] truncate">
+                    <Upload className="h-4 w-4 shrink-0" />
+                    <span className="truncate">{billFile ? billFile.name : 'Choose file'}</span>
+                    <input
+                      type="file"
+                      accept="image/*,application/pdf"
+                      className="hidden"
+                      onChange={(e) => setBillFile(e.target.files?.[0] || null)}
+                    />
+                  </label>
+                </div>
+              </FormField>
+
+              <FormField label={L('Notes', 'குறிப்புகள்')}>
+                <textarea
+                  rows="2"
+                  placeholder="Optional vehicle no, grade, remarks..."
+                  value={form.notes}
+                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  className="apple-input"
+                />
+              </FormField>
+            </div>
+
+            <div className="flex flex-wrap gap-5 text-xs text-[#424245] pt-1">
+              <label className="inline-flex items-center gap-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={form.is_historical}
+                  onChange={(e) => setForm({ ...form, is_historical: e.target.checked })}
+                />
+                {L('Mark as Historical Record', 'பழைய பதிவு')}
+              </label>
+              {!editingItem && (
+                <label className="inline-flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={form.add_to_inventory}
+                    onChange={(e) => setForm({ ...form, add_to_inventory: e.target.checked })}
+                  />
+                  {L('Sync quantity to Material Inventory', 'பொருட்கள் இருப்பில் சேர்')}
+                </label>
+              )}
+            </div>
+          </form>
         </div>
-      )}
+      </Modal>
+
+      {/* Follow-up Payment Modal */}
+      <Modal
+        open={Boolean(payModal)}
+        onClose={() => setPayModal(null)}
+        title="Record Follow-up Payment"
+        subtitle={payModal ? `${payModal.item_name} • Pending: ${formatINR(payModal.pending_amount)}` : ''}
+        maxWidth="max-w-md"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setPayModal(null)}>Cancel</Button>
+            <Button type="submit" form="followup-pay-form" variant="success">Confirm Payment</Button>
+          </div>
+        }
+      >
+        <form id="followup-pay-form" onSubmit={handleRecordFollowUpPayment} className="space-y-3.5">
+          <FormField label="Amount (₹)" required>
+            <input
+              type="number"
+              step="0.01"
+              min="0.01"
+              max={payModal?.pending_amount || 0}
+              required
+              value={payAmount}
+              onChange={(e) => setPayAmount(e.target.value)}
+              className="apple-input"
+            />
+          </FormField>
+          <FormField label="Method">
+            <select value={payMethod} onChange={(e) => setPayMethod(e.target.value)} className="apple-input">
+              {PAYMENT_METHODS.filter((m) => m !== 'Credit').map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </FormField>
+          <FormField label="Note">
+            <input type="text" value={payNote} onChange={(e) => setPayNote(e.target.value)} className="apple-input" />
+          </FormField>
+        </form>
+      </Modal>
 
       {/* Protected Bill Preview */}
-      {previewBill && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4" onClick={closeBillPreview}>
-          <div className="apple-card w-full max-w-3xl p-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-semibold truncate">{previewBill.bill.original_filename}</span>
-              <button type="button" onClick={closeBillPreview} className="p-1"><X className="h-5 w-5" /></button>
-            </div>
-            {previewBill.bill.mime_type === 'application/pdf' ? (
-              <iframe src={previewBill.blobUrl} className="w-full h-[70vh] rounded-xl border" title="Bill PDF" />
-            ) : (
-              <img src={previewBill.blobUrl} alt={previewBill.bill.original_filename} className="max-h-[70vh] mx-auto rounded-xl object-contain" />
-            )}
-          </div>
-        </div>
-      )}
+      <Modal
+        open={Boolean(previewBill)}
+        onClose={closeBillPreview}
+        title={previewBill?.bill?.original_filename || 'Document Preview'}
+        maxWidth="max-w-3xl"
+      >
+        {previewBill &&
+          (previewBill.bill.mime_type === 'application/pdf' ? (
+            <iframe src={previewBill.blobUrl} className="w-full h-[65vh] rounded-xl border" title="Bill PDF" />
+          ) : (
+            <img src={previewBill.blobUrl} alt={previewBill.bill.original_filename} className="max-h-[65vh] mx-auto rounded-xl object-contain" />
+          ))}
+      </Modal>
 
       <ConfirmModal
         open={Boolean(deleteTarget)}

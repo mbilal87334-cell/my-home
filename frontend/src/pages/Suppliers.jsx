@@ -1,9 +1,10 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Plus, Edit3, Trash2, Truck, X } from 'lucide-react';
+import { Plus, Edit3, Trash2, Truck } from 'lucide-react';
 import { api } from '../services/api';
 import { formatINR } from '../utils/format';
 import { useLabel } from '../i18n/translations';
 import ConfirmModal from '../components/ConfirmModal';
+import { PageHeader, SectionCard, StatTile, StatusBadge, Button, FormField, Modal, EmptyState } from '../components/ui';
 
 export default function Suppliers({ lang }) {
   const L = useLabel(lang);
@@ -21,6 +22,7 @@ export default function Suppliers({ lang }) {
     notes: '',
   });
   const [err, setErr] = useState('');
+  const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
   const loadSuppliers = useCallback(async () => {
@@ -28,6 +30,8 @@ export default function Suppliers({ lang }) {
     try {
       const res = await api.getSuppliers();
       setSuppliers(res.suppliers || []);
+    } catch (e) {
+      setErr(e.message);
     } finally {
       setLoading(false);
     }
@@ -61,6 +65,8 @@ export default function Suppliers({ lang }) {
 
   const handleSave = async (e) => {
     e.preventDefault();
+    if (saving) return;
+    setSaving(true);
     setErr('');
     try {
       if (editing) await api.updateSupplier(editing.id, form);
@@ -69,62 +75,50 @@ export default function Suppliers({ lang }) {
       await loadSuppliers();
     } catch (e2) {
       setErr(e2.message);
+    } finally {
+      setSaving(false);
     }
   };
 
   const totalPending = suppliers.reduce((s, x) => s + Number(x.pending_balance || 0), 0);
+  const totalBilled = suppliers.reduce((s, x) => s + Number(x.total_billed || 0), 0);
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#1D1D1F]">
-            {L('Supplier Management', 'சப்ளையர் மேலாண்மை')}
-          </h1>
-          <p className="text-sm text-[#6E6E73]">
-            {L(
-              'Manage material vendors, contacts, GSTIN, billed totals, and pending supplier balances.',
-              'பொருட்கள் சப்ளையர்கள், தொடர்பு விவரங்கள் மற்றும் நிலுவை தொகைகளை நிர்வகிக்கவும்.'
-            )}
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={openNew}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#0071E3] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#0062C4]"
-        >
-          <Plus className="h-4 w-4" /> {L('Add Supplier', 'சப்ளையர் சேர்')}
-        </button>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow={L('Vendor Directory', 'சப்ளையர் பட்டியல்')}
+        title={L('Supplier Management', 'சப்ளையர் மேலாண்மை')}
+        subtitle={L(
+          'Manage material vendors, contacts, GSTIN, billed totals, and pending supplier balances.',
+          'பொருட்கள் சப்ளையர்கள், தொடர்பு விவரங்கள் மற்றும் நிலுவை தொகைகளை நிர்வகிக்கவும்.'
+        )}
+        actions={
+          <Button variant="primary" size="sm" onClick={openNew}>
+            <Plus className="h-4 w-4" /> {L('Add Supplier', 'சப்ளையர் சேர்')}
+          </Button>
+        }
+      />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="apple-card p-4">
-          <span className="text-xs text-[#6E6E73]">Registered Suppliers</span>
-          <p className="text-xl font-bold tabular-nums mt-1">{suppliers.length}</p>
-        </div>
-        <div className="apple-card p-4">
-          <span className="text-xs text-[#6E6E73]">Total Billed by Suppliers</span>
-          <p className="text-xl font-bold tabular-nums mt-1">
-            {formatINR(suppliers.reduce((s, x) => s + Number(x.total_billed || 0), 0))}
-          </p>
-        </div>
-        <div className="apple-card p-4">
-          <span className="text-xs text-red-700">Total Supplier Dues</span>
-          <p className="text-xl font-bold tabular-nums text-red-600 mt-1">{formatINR(totalPending)}</p>
-        </div>
+        <StatTile label="Registered Suppliers" value={suppliers.length} />
+        <StatTile label="Total Billed by Suppliers" value={formatINR(totalBilled)} tone="blue" />
+        <StatTile label="Total Supplier Dues" value={formatINR(totalPending)} tone="red" />
       </div>
 
-      <div className="apple-card overflow-hidden">
+      <SectionCard noPadding>
         {loading ? (
           <div className="p-10 text-center text-sm text-[#86868B]">Loading suppliers...</div>
         ) : suppliers.length === 0 ? (
-          <div className="p-12 text-center">
-            <Truck className="h-8 w-8 text-[#86868B] mx-auto mb-2" />
-            <p className="text-sm font-medium">No suppliers added yet</p>
-            <p className="text-xs text-[#6E6E73] mt-1">
-              Suppliers are added automatically when you enter an expense, or you can register them here.
-            </p>
-          </div>
+          <EmptyState
+            icon={Truck}
+            title="No suppliers added yet"
+            description="Suppliers are added automatically when you enter an expense, or you can register them here."
+            action={
+              <Button variant="primary" size="sm" onClick={openNew}>
+                <Plus className="h-4 w-4" /> Register Supplier
+              </Button>
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
@@ -141,7 +135,7 @@ export default function Suppliers({ lang }) {
               </thead>
               <tbody className="divide-y divide-[#F2F2F7]">
                 {suppliers.map((s) => (
-                  <tr key={s.id} className="hover:bg-[#F5F5F7]/50">
+                  <tr key={s.id} className="hover:bg-[#F5F5F7]/50 transition">
                     <td className="py-3 px-4">
                       <div className="font-semibold text-[#1D1D1F]">{s.name}</div>
                       {s.category_focus && (
@@ -154,17 +148,22 @@ export default function Suppliers({ lang }) {
                     </td>
                     <td className="py-3 px-4 text-right tabular-nums text-xs">{s.bill_count}</td>
                     <td className="py-3 px-4 text-right tabular-nums font-semibold">{formatINR(s.total_billed)}</td>
-                    <td className="py-3 px-4 text-right tabular-nums text-xs text-emerald-700">
+                    <td className="py-3 px-4 text-right tabular-nums text-xs text-emerald-700 font-medium">
                       {formatINR(s.total_paid)}
                     </td>
-                    <td className="py-3 px-4 text-right tabular-nums text-xs font-semibold text-red-600">
-                      {formatINR(s.pending_balance)}
+                    <td className="py-3 px-4 text-right tabular-nums">
+                      {Number(s.pending_balance || 0) > 0 ? (
+                        <StatusBadge status="unpaid">{formatINR(s.pending_balance)}</StatusBadge>
+                      ) : (
+                        <StatusBadge status="paid">Settled</StatusBadge>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <button
                         type="button"
                         onClick={() => openEdit(s)}
                         className="rounded-lg p-1.5 text-[#0071E3] hover:bg-blue-50"
+                        title="Edit supplier"
                       >
                         <Edit3 className="h-4 w-4" />
                       </button>
@@ -172,6 +171,7 @@ export default function Suppliers({ lang }) {
                         type="button"
                         onClick={() => setDeleteTarget(s)}
                         className="rounded-lg p-1.5 text-[#FF3B30] hover:bg-red-50"
+                        title="Archive supplier"
                       >
                         <Trash2 className="h-4 w-4" />
                       </button>
@@ -182,78 +182,82 @@ export default function Suppliers({ lang }) {
             </table>
           </div>
         )}
-      </div>
+      </SectionCard>
 
-      {modalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-xs p-4">
-          <div className="apple-card w-full max-w-md p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold">{editing ? 'Edit Supplier' : 'Add Supplier'}</h3>
-              <button type="button" onClick={() => setModalOpen(false)}><X className="h-4 w-4" /></button>
-            </div>
-            {err && <p className="mb-3 text-xs text-red-600">{err}</p>}
-            <form onSubmit={handleSave} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Supplier Name *</label>
-                <input
-                  type="text"
-                  required
-                  value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  className="apple-input"
-                />
-              </div>
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">Phone</label>
-                  <input
-                    type="text"
-                    value={form.phone}
-                    onChange={(e) => setForm({ ...form, phone: e.target.value })}
-                    className="apple-input"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-[#6E6E73] mb-1">GSTIN</label>
-                  <input
-                    type="text"
-                    value={form.gstin}
-                    onChange={(e) => setForm({ ...form, gstin: e.target.value })}
-                    className="apple-input"
-                  />
-                </div>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Material Specialty</label>
-                <input
-                  type="text"
-                  placeholder="e.g., Cement & Steel"
-                  value={form.category_focus}
-                  onChange={(e) => setForm({ ...form, category_focus: e.target.value })}
-                  className="apple-input"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Address</label>
-                <input
-                  type="text"
-                  value={form.address}
-                  onChange={(e) => setForm({ ...form, address: e.target.value })}
-                  className="apple-input"
-                />
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setModalOpen(false)} className="rounded-xl border border-[#D2D2D7] px-4 py-2 text-sm">
-                  Cancel
-                </button>
-                <button type="submit" className="rounded-xl bg-[#0071E3] px-4 py-2 text-sm font-medium text-white">
-                  Save Supplier
-                </button>
-              </div>
-            </form>
+      <Modal
+        open={modalOpen}
+        onClose={() => setModalOpen(false)}
+        title={editing ? 'Edit Supplier' : 'Add Supplier'}
+        subtitle="Maintain vendor phone, GSTIN, specialty, and site delivery address"
+        maxWidth="max-w-lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setModalOpen(false)}>Cancel</Button>
+            <Button type="submit" form="supplier-form" disabled={saving}>
+              {saving ? 'Saving...' : 'Save Supplier'}
+            </Button>
+          </>
+        }
+      >
+        {err && <p className="mb-3 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">{err}</p>}
+        <form id="supplier-form" onSubmit={handleSave} className="space-y-4">
+          <FormField label="Supplier Name" required>
+            <input
+              type="text"
+              required
+              value={form.name}
+              onChange={(e) => setForm({ ...form, name: e.target.value })}
+              className="apple-input"
+              placeholder="e.g., Sri Murugan Traders"
+            />
+          </FormField>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField label="Phone">
+              <input
+                type="text"
+                value={form.phone}
+                onChange={(e) => setForm({ ...form, phone: e.target.value })}
+                className="apple-input"
+              />
+            </FormField>
+            <FormField label="GSTIN">
+              <input
+                type="text"
+                value={form.gstin}
+                onChange={(e) => setForm({ ...form, gstin: e.target.value })}
+                className="apple-input"
+              />
+            </FormField>
           </div>
-        </div>
-      )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField label="Material Specialty">
+              <input
+                type="text"
+                placeholder="e.g., Cement & Steel"
+                value={form.category_focus}
+                onChange={(e) => setForm({ ...form, category_focus: e.target.value })}
+                className="apple-input"
+              />
+            </FormField>
+            <FormField label="Email">
+              <input
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm({ ...form, email: e.target.value })}
+                className="apple-input"
+              />
+            </FormField>
+          </div>
+          <FormField label="Address">
+            <input
+              type="text"
+              value={form.address}
+              onChange={(e) => setForm({ ...form, address: e.target.value })}
+              className="apple-input"
+            />
+          </FormField>
+        </form>
+      </Modal>
 
       <ConfirmModal
         open={Boolean(deleteTarget)}

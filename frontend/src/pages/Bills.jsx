@@ -1,14 +1,15 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Upload, FileText, Image, Trash2, Link2, AlertCircle, X, Cloud } from 'lucide-react';
+import { Upload, FileText, Image, Trash2, Link2, AlertCircle, Cloud, CheckCircle2, AlertTriangle } from 'lucide-react';
 import { api, fetchProtectedBlob } from '../services/api';
 import { formatINR, formatDateDisplay } from '../utils/format';
 import { useLabel } from '../i18n/translations';
 import ConfirmModal from '../components/ConfirmModal';
+import { Button, EmptyState, FormField, Modal, PageHeader, SectionCard } from '../components/ui';
 
 export default function Bills({ lang, onDataChanged }) {
   const L = useLabel(lang);
   const [bills, setBills] = useState([]);
-  const [storageProvider, setStorageProvider] = useState('local');
+  const [storageStatus, setStorageStatus] = useState(null);
   const [expenses, setExpenses] = useState([]);
   const [filterType, setFilterType] = useState('');
   const [loading, setLoading] = useState(true);
@@ -20,6 +21,7 @@ export default function Bills({ lang, onDataChanged }) {
   const [billNumber, setBillNumber] = useState('');
   const [notes, setNotes] = useState('');
   const [errMsg, setErrMsg] = useState('');
+  const [uploading, setUploading] = useState(false);
   const [previewBill, setPreviewBill] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
@@ -31,7 +33,7 @@ export default function Bills({ lang, onDataChanged }) {
         api.getExpenses(),
       ]);
       setBills(bRes.bills || []);
-      setStorageProvider(bRes.storage_provider || 'local');
+      setStorageStatus(bRes.storage_status || null);
       setExpenses(eRes.expenses || []);
     } finally {
       setLoading(false);
@@ -57,6 +59,7 @@ export default function Bills({ lang, onDataChanged }) {
     e.preventDefault();
     setErrMsg('');
     if (!file) return setErrMsg('Please choose a file.');
+    setUploading(true);
     try {
       const fd = new FormData();
       fd.append('file', file);
@@ -73,39 +76,62 @@ export default function Bills({ lang, onDataChanged }) {
       await onDataChanged?.();
     } catch (err) {
       setErrMsg(err.message);
+    } finally {
+      setUploading(false);
     }
   };
 
   return (
-    <div className="space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-        <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-blue-50 px-3 py-1 text-[11px] font-medium text-[#0071E3] mb-1.5">
-            <Cloud className="h-3.5 w-3.5" />
-            Storage Provider: <strong className="uppercase">{storageProvider}</strong>
+    <div className="space-y-6">
+      <PageHeader
+        eyebrow={
+          storageStatus && (
+            <>
+              <Cloud className="h-3.5 w-3.5" />
+              Storage: <strong className="uppercase">{storageStatus.provider}</strong>
+              {storageStatus.bucket ? ` (${storageStatus.bucket})` : ''}
+            </>
+          )
+        }
+        title={L('Bills & Invoices Vault', 'ரசீது & பில் ஆவணங்கள்')}
+        subtitle={L(
+          'Permanent bill photos, PDF invoices, and UPI screenshots with SHA-256 duplicate blocking.',
+          'பில் புகைப்படங்கள், PDF மற்றும் கட்டண ஸ்கிரீன்ஷாட்களை சேமிக்கவும்.'
+        )}
+        actions={
+          <Button
+            onClick={() => {
+              setErrMsg('');
+              setUploadOpen(true);
+            }}
+          >
+            <Upload className="h-4 w-4" />
+            {L('Upload Bill / Receipt', 'ரசீது பதிவேற்று')}
+          </Button>
+        }
+      />
+
+      {storageStatus && !storageStatus.configured && (
+        <div className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-xs text-amber-900 flex items-start gap-2.5">
+          <AlertTriangle className="h-4.5 w-4.5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="space-y-1">
+            <p className="font-semibold">Cloud Storage Configuration Needed on Render</p>
+            <p>
+              Missing environment variables: <strong>{storageStatus.missing_vars?.join(', ')}</strong>
+              {storageStatus.error ? ` (${storageStatus.error})` : ''}. Add your Neon Object Storage (<code>AWS_*</code> + <code>S3_BUCKET=uploads</code>) or Cloudinary credentials in Render Environment.
+            </p>
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#1D1D1F]">
-            {L('Bill & Invoice Vault', 'ரசீது & பில் ஆவணங்கள்')}
-          </h1>
-          <p className="text-sm text-[#6E6E73]">
-            {L(
-              'Permanent bill photos, PDF invoices, and UPI screenshots with SHA-256 duplicate blocking.',
-              'பில் புகைப்படங்கள், PDF மற்றும் கட்டண ஸ்கிரீன்ஷாட்களை சேமிக்கவும்.'
-            )}
-          </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setErrMsg('');
-            setUploadOpen(true);
-          }}
-          className="inline-flex items-center gap-2 rounded-xl bg-[#0071E3] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#0062C4]"
-        >
-          <Upload className="h-4 w-4" />
-          {L('Upload Bill / Receipt', 'ரசீது பதிவேற்று')}
-        </button>
-      </div>
+      )}
+
+      {storageStatus?.configured && storageStatus?.persistent_cloud && (
+        <div className="rounded-2xl border border-emerald-200/80 bg-emerald-50/70 px-4 py-2.5 text-xs text-emerald-800 flex items-center gap-2">
+          <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+          <span>
+            Permanent cloud storage is configured (<strong>{storageStatus.provider.toUpperCase()}</strong>). Uploaded bills persist across redeploys and restarts.
+          </span>
+        </div>
+      )}
 
       <div className="flex flex-wrap gap-2">
         {[
@@ -114,32 +140,40 @@ export default function Bills({ lang, onDataChanged }) {
           { id: 'pdf_invoice', label: 'PDF Invoices' },
           { id: 'payment_screenshot', label: 'Payment Screenshots' },
         ].map((t) => (
-          <button
+          <Button
             key={t.id}
-            type="button"
+            size="sm"
+            variant={filterType === t.id ? 'dark' : 'secondary'}
             onClick={() => setFilterType(t.id)}
-            className={`rounded-xl px-3.5 py-1.5 text-xs font-medium border transition ${
-              filterType === t.id ? 'bg-[#1D1D1F] text-white border-[#1D1D1F]' : 'bg-white text-[#424245] border-black/[0.08]'
-            }`}
           >
             {t.label}
-          </button>
+          </Button>
         ))}
       </div>
 
       {loading ? (
-        <div className="apple-card p-10 text-center text-sm text-[#86868B]">Loading bills...</div>
+        <SectionCard>
+          <div className="py-10 text-center text-sm text-[#86868B]">Loading bills...</div>
+        </SectionCard>
       ) : bills.length === 0 ? (
-        <div className="apple-card p-12 text-center">
-          <FileText className="h-8 w-8 text-[#86868B] mx-auto mb-2" />
-          <p className="text-sm font-medium">No bills uploaded yet</p>
-        </div>
+        <SectionCard>
+          <EmptyState
+            icon={FileText}
+            title={L('No bills uploaded yet', 'ரசீதுகள் எதுவும் இல்லை')}
+            description="Upload bill photos, PDF invoices, or UPI screenshots to link with your construction expenses."
+            action={
+              <Button onClick={() => setUploadOpen(true)}>
+                <Upload className="h-4 w-4" /> Upload First Bill
+              </Button>
+            }
+          />
+        </SectionCard>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {bills.map((b) => (
-            <div key={b.id} className="apple-card p-4 flex flex-col justify-between space-y-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2.5 min-w-0">
+            <SectionCard key={b.id} className="flex flex-col justify-between">
+              <div className="space-y-3">
+                <div className="flex items-start gap-2.5">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-50 text-[#0071E3]">
                     {b.mime_type === 'application/pdf' ? <FileText className="h-5 w-5" /> : <Image className="h-5 w-5" />}
                   </div>
@@ -150,119 +184,120 @@ export default function Bills({ lang, onDataChanged }) {
                     </p>
                   </div>
                 </div>
-              </div>
 
-              {b.expense_item_name ? (
-                <div className="rounded-xl bg-blue-50/70 px-3 py-2 text-xs text-[#0071E3]">
-                  <div className="font-medium flex items-center gap-1">
-                    <Link2 className="h-3 w-3 shrink-0" />
-                    <span className="truncate">{b.expense_item_name}</span>
+                {b.expense_item_name ? (
+                  <div className="rounded-xl bg-blue-50/70 px-3 py-2 text-xs text-[#0071E3]">
+                    <div className="font-medium flex items-center gap-1">
+                      <Link2 className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{b.expense_item_name}</span>
+                    </div>
+                    <div className="text-[11px] text-[#424245]">
+                      {formatINR(b.expense_total_amount)} • {b.floor_name_en || ''}
+                    </div>
                   </div>
-                  <div className="text-[11px] text-[#424245]">
-                    {formatINR(b.expense_total_amount)} • {b.floor_name_en || ''}
-                  </div>
+                ) : (
+                  <select
+                    defaultValue=""
+                    onChange={async (e) => {
+                      if (!e.target.value) return;
+                      await api.linkBill(b.id, Number(e.target.value));
+                      await loadData();
+                    }}
+                    className="apple-input text-xs"
+                  >
+                    <option value="">Link to an expense...</option>
+                    {expenses.map((ex) => (
+                      <option key={ex.id} value={ex.id}>
+                        #{ex.id} {ex.item_name} ({formatINR(ex.total_amount)})
+                      </option>
+                    ))}
+                  </select>
+                )}
+
+                <div className="flex items-center justify-between pt-2 border-t border-[#F2F2F7]">
+                  <Button size="sm" variant="ghost" onClick={() => openPreview(b)}>
+                    <Image className="h-3.5 w-3.5" /> View Document
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(b)}
+                    className="rounded-lg p-1.5 text-[#FF3B30] hover:bg-red-50"
+                    title="Delete"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
-              ) : (
-                <select
-                  defaultValue=""
-                  onChange={async (e) => {
-                    if (!e.target.value) return;
-                    await api.linkBill(b.id, Number(e.target.value));
-                    await loadData();
-                  }}
-                  className="apple-input text-xs !py-1.5"
-                >
-                  <option value="">Link to an expense...</option>
-                  {expenses.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      #{ex.id} {ex.item_name} ({formatINR(ex.total_amount)})
-                    </option>
-                  ))}
-                </select>
-              )}
-
-              <div className="flex items-center justify-between pt-2 border-t border-[#F2F2F7]">
-                <button
-                  type="button"
-                  onClick={() => openPreview(b)}
-                  className="inline-flex items-center gap-1 text-xs font-medium text-[#0071E3]"
-                >
-                  <Image className="h-3.5 w-3.5" /> View Document
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setDeleteTarget(b)}
-                  className="text-[#FF3B30] hover:opacity-80"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
               </div>
-            </div>
+            </SectionCard>
           ))}
         </div>
       )}
 
-      {uploadOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/35 backdrop-blur-xs p-4">
-          <div className="apple-card w-full max-w-md p-6 shadow-2xl">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-base font-bold">Upload Bill / Invoice</h3>
-              <button type="button" onClick={() => setUploadOpen(false)}><X className="h-4 w-4" /></button>
-            </div>
-            {errMsg && (
-              <div className="mb-3 flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
-                <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                <span>{errMsg}</span>
-              </div>
-            )}
-            <form onSubmit={handleUpload} className="space-y-3">
-              <div>
-                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Select File (JPG, PNG, WEBP, PDF) *</label>
-                <input type="file" accept="image/*,application/pdf" required onChange={(e) => setFile(e.target.files?.[0] || null)} className="apple-input text-xs" />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Document Type</label>
-                <select value={billType} onChange={(e) => setBillType(e.target.value)} className="apple-input">
-                  <option value="bill_photo">Bill Photo</option>
-                  <option value="pdf_invoice">PDF Invoice</option>
-                  <option value="payment_screenshot">Payment Screenshot</option>
-                </select>
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-[#6E6E73] mb-1">Link to Expense</label>
-                <select value={expenseId} onChange={(e) => setExpenseId(e.target.value)} className="apple-input">
-                  <option value="">-- Link later --</option>
-                  {expenses.map((ex) => (
-                    <option key={ex.id} value={ex.id}>
-                      #{ex.id} • {ex.item_name} ({formatINR(ex.total_amount)})
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="flex justify-end gap-2 pt-2">
-                <button type="button" onClick={() => setUploadOpen(false)} className="rounded-xl border px-4 py-2 text-sm">Cancel</button>
-                <button type="submit" className="rounded-xl bg-[#0071E3] px-4 py-2 text-sm font-medium text-white">Upload</button>
-              </div>
-            </form>
+      <Modal
+        open={uploadOpen}
+        onClose={() => setUploadOpen(false)}
+        title="Upload Bill / Invoice"
+        maxWidth="max-w-md"
+        footer={
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setUploadOpen(false)}>Cancel</Button>
+            <Button type="submit" form="bill-upload-form" disabled={uploading}>
+              {uploading ? 'Uploading...' : 'Upload'}
+            </Button>
           </div>
+        }
+      >
+        <div className="space-y-3">
+          {errMsg && (
+            <div className="flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-700">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
+              <span>{errMsg}</span>
+            </div>
+          )}
+          <form id="bill-upload-form" onSubmit={handleUpload} className="space-y-3.5">
+            <FormField label="Select File (JPG, PNG, WEBP, PDF)" required>
+              <input
+                type="file"
+                accept="image/*,application/pdf"
+                required
+                onChange={(e) => setFile(e.target.files?.[0] || null)}
+                className="apple-input text-xs"
+              />
+            </FormField>
+            <FormField label="Document Type">
+              <select value={billType} onChange={(e) => setBillType(e.target.value)} className="apple-input">
+                <option value="bill_photo">Bill Photo</option>
+                <option value="pdf_invoice">PDF Invoice</option>
+                <option value="payment_screenshot">Payment Screenshot</option>
+              </select>
+            </FormField>
+            <FormField label="Link to Expense">
+              <select value={expenseId} onChange={(e) => setExpenseId(e.target.value)} className="apple-input">
+                <option value="">-- Link later --</option>
+                {expenses.map((ex) => (
+                  <option key={ex.id} value={ex.id}>
+                    #{ex.id} • {ex.item_name} ({formatINR(ex.total_amount)})
+                  </option>
+                ))}
+              </select>
+            </FormField>
+          </form>
         </div>
-      )}
+      </Modal>
 
-      {previewBill && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-xs p-4" onClick={closePreview}>
-          <div className="apple-card w-full max-w-3xl p-4 shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="flex items-center justify-between mb-3">
-              <span className="text-sm font-semibold truncate">{previewBill.bill.original_filename}</span>
-              <button type="button" onClick={closePreview} className="p-1"><X className="h-5 w-5" /></button>
-            </div>
-            {previewBill.bill.mime_type === 'application/pdf' ? (
-              <iframe src={previewBill.blobUrl} className="w-full h-[70vh] rounded-xl border" title="Bill PDF" />
-            ) : (
-              <img src={previewBill.blobUrl} alt={previewBill.bill.original_filename} className="max-h-[70vh] mx-auto rounded-xl object-contain" />
-            )}
-          </div>
-        </div>
-      )}
+      <Modal
+        open={Boolean(previewBill)}
+        onClose={closePreview}
+        title={previewBill?.bill?.original_filename || 'Document Preview'}
+        maxWidth="max-w-3xl"
+      >
+        {previewBill &&
+          (previewBill.bill.mime_type === 'application/pdf' ? (
+            <iframe src={previewBill.blobUrl} className="w-full h-[65vh] rounded-xl border" title="Bill PDF" />
+          ) : (
+            <img src={previewBill.blobUrl} alt={previewBill.bill.original_filename} className="max-h-[65vh] mx-auto rounded-xl object-contain" />
+          ))}
+      </Modal>
 
       <ConfirmModal
         open={Boolean(deleteTarget)}

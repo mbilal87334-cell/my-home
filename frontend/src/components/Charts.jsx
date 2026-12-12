@@ -6,7 +6,7 @@ export function MonthlyBarChart({ data = [], emptyText = 'No monthly expense dat
 
   if (!data.length) {
     return (
-      <div className="flex h-64 items-center justify-center rounded-2xl bg-[#F5F5F7]/70 text-sm text-[#86868B]">
+      <div className="flex h-56 items-center justify-center rounded-2xl bg-[#F5F5F7]/70 text-xs sm:text-sm text-[#86868B] px-4 text-center">
         {emptyText}
       </div>
     );
@@ -17,7 +17,7 @@ export function MonthlyBarChart({ data = [], emptyText = 'No monthly expense dat
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6E6E73]">
-        <div className="flex items-center gap-4">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-xs bg-[#0071E3]" /> Materials
           </span>
@@ -29,16 +29,16 @@ export function MonthlyBarChart({ data = [], emptyText = 'No monthly expense dat
           </span>
         </div>
         {hovered && (
-          <div className="rounded-lg bg-[#1D1D1F] px-2.5 py-1 text-xs font-medium text-white tabular-nums">
+          <div className="rounded-lg bg-[#1D1D1F] px-2.5 py-1 text-[11px] font-medium text-white tabular-nums">
             {hovered.month}: {formatINR(hovered.total_spent)} (Paid {formatINR(hovered.total_paid)})
           </div>
         )}
       </div>
 
-      <div className="overflow-x-auto pb-2">
-        <div className="flex min-w-[420px] items-end gap-3 h-56 pt-4 px-2 border-b border-[#E5E5EA]">
+      <div className="overflow-x-auto pb-1">
+        <div className="flex min-w-[320px] items-end gap-2.5 sm:gap-3 h-52 pt-4 px-1 border-b border-[#E5E5EA]">
           {data.map((item) => {
-            const totalH = Math.max(4, Math.round((item.total_spent / maxVal) * 180));
+            const totalH = Math.max(4, Math.round((item.total_spent / maxVal) * 165));
             const matH = item.total_spent > 0 ? Math.round((item.material_amount / item.total_spent) * totalH) : 0;
             const labH = item.total_spent > 0 ? Math.round((item.labour_amount / item.total_spent) * totalH) : 0;
             const othH = Math.max(0, totalH - matH - labH);
@@ -48,13 +48,13 @@ export function MonthlyBarChart({ data = [], emptyText = 'No monthly expense dat
                 key={item.month}
                 onMouseEnter={() => setHovered(item)}
                 onMouseLeave={() => setHovered(null)}
-                className="flex flex-1 min-w-[46px] flex-col items-center gap-1.5 group cursor-pointer"
+                className="flex flex-1 min-w-[44px] flex-col items-center gap-1.5 group cursor-pointer"
               >
-                <span className="text-[10px] font-medium text-[#6E6E73] opacity-80 group-hover:opacity-100 tabular-nums">
+                <span className="text-[10px] font-medium text-[#6E6E73] opacity-85 group-hover:opacity-100 tabular-nums">
                   {formatLakhs(item.total_spent)}
                 </span>
                 <div
-                  className="w-8 sm:w-10 rounded-t-lg overflow-hidden flex flex-col-reverse transition-transform group-hover:scale-105"
+                  className="w-7 sm:w-9 rounded-t-lg overflow-hidden flex flex-col-reverse transition-transform group-hover:scale-105"
                   style={{ height: `${totalH}px` }}
                 >
                   <div style={{ height: `${matH}px` }} className="bg-[#0071E3] w-full" />
@@ -71,6 +71,74 @@ export function MonthlyBarChart({ data = [], emptyText = 'No monthly expense dat
   );
 }
 
+export function FloorSpendingChart({ floors = [], lang = 'en' }) {
+  if (!floors.length) {
+    return (
+      <div className="flex h-48 items-center justify-center rounded-2xl bg-[#F5F5F7]/70 text-xs text-[#86868B]">
+        No floor data available.
+      </div>
+    );
+  }
+
+  const maxVal = Math.max(
+    ...floors.map((f) => Math.max(Number(f.total_expenses || 0), Number(f.budget_allocation || 0))),
+    1
+  );
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-center gap-4 text-xs text-[#6E6E73]">
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-xs bg-[#0071E3]" /> Materials
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-xs bg-[#34C759]" /> Labour
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <span className="h-2.5 w-2.5 rounded-xs bg-[#FF9500]" /> Work & Other
+        </span>
+      </div>
+
+      <div className="space-y-3.5">
+        {floors.map((fl) => {
+          const total = Number(fl.total_expenses || 0);
+          const alloc = Number(fl.budget_allocation || 0);
+          const matW = (Number(fl.material_cost || 0) / maxVal) * 100;
+          const labW = (Number(fl.labour_cost || 0) / maxVal) * 100;
+          const othW = (Number(fl.work_other_cost || 0) / maxVal) * 100;
+          const allocW = (alloc / maxVal) * 100;
+          const label =
+            lang === 'ta' ? fl.name_ta : lang === 'bi' ? `${fl.name_en} • ${fl.name_ta}` : fl.name_en;
+
+          return (
+            <div key={fl.floor_id} className="space-y-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
+                <span className="font-semibold text-[#1D1D1F] truncate">{label}</span>
+                <span className="tabular-nums text-[#424245]">
+                  <strong className="text-[#1D1D1F]">{formatINR(total)}</strong>
+                  <span className="text-[#86868B]"> / {formatLakhs(alloc)}</span>
+                </span>
+              </div>
+              <div className="relative h-3.5 w-full rounded-full bg-[#F2F2F7] overflow-hidden flex">
+                {alloc > 0 && (
+                  <div
+                    className="absolute top-0 bottom-0 border-r-2 border-dashed border-[#86868B]/60 z-10 pointer-events-none"
+                    style={{ width: `${Math.min(100, allocW)}%` }}
+                    title={`Floor Budget: ${formatINR(alloc)}`}
+                  />
+                )}
+                <div style={{ width: `${matW}%` }} className="h-full bg-[#0071E3]" />
+                <div style={{ width: `${labW}%` }} className="h-full bg-[#34C759]" />
+                <div style={{ width: `${othW}%` }} className="h-full bg-[#FF9500]" />
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 export function BudgetBurnDownChart({
   data = [],
   totalBudget = 6500000,
@@ -78,7 +146,7 @@ export function BudgetBurnDownChart({
 }) {
   if (!data.length) {
     return (
-      <div className="flex h-60 items-center justify-center rounded-2xl bg-[#F5F5F7]/70 text-sm text-[#86868B]">
+      <div className="flex h-56 items-center justify-center rounded-2xl bg-[#F5F5F7]/70 text-xs sm:text-sm text-[#86868B] px-4 text-center">
         {emptyText}
       </div>
     );
@@ -86,7 +154,7 @@ export function BudgetBurnDownChart({
 
   const width = 620;
   const height = 220;
-  const padX = 48;
+  const padX = 52;
   const padY = 20;
   const plotW = width - padX * 2;
   const plotH = height - padY * 2;
@@ -104,7 +172,7 @@ export function BudgetBurnDownChart({
 
   return (
     <div className="space-y-2">
-      <div className="flex items-center gap-5 text-xs text-[#6E6E73]">
+      <div className="flex flex-wrap items-center gap-5 text-xs text-[#6E6E73]">
         <span className="inline-flex items-center gap-1.5">
           <span className="h-2.5 w-2.5 rounded-full bg-[#34C759]" /> Remaining Budget
         </span>
@@ -113,7 +181,7 @@ export function BudgetBurnDownChart({
         </span>
       </div>
       <div className="overflow-x-auto">
-        <svg viewBox={`0 0 ${width} ${height}`} className="w-full min-w-[420px] h-56">
+        <svg viewBox={`0 0 ${width} ${height}`} className="w-full min-w-[360px] h-52">
           {[0, 0.25, 0.5, 0.75, 1].map((frac) => {
             const y = padY + plotH * (1 - frac);
             const val = maxY * frac;
@@ -155,7 +223,7 @@ export function CategoryBreakdownBars({ categories = [], lang = 'en' }) {
   const active = categories.filter((c) => c.actual_spent > 0).sort((a, b) => b.actual_spent - a.actual_spent);
   if (!active.length) {
     return (
-      <div className="flex h-48 items-center justify-center rounded-2xl bg-[#F5F5F7]/70 text-sm text-[#86868B]">
+      <div className="flex h-48 items-center justify-center rounded-2xl bg-[#F5F5F7]/70 text-xs sm:text-sm text-[#86868B]">
         No category expenses recorded yet.
       </div>
     );
@@ -172,8 +240,8 @@ export function CategoryBreakdownBars({ categories = [], lang = 'en' }) {
 
         return (
           <div key={c.category_id} className="space-y-1">
-            <div className="flex items-center justify-between text-xs">
-              <span className="font-medium text-[#1D1D1F] truncate pr-2">{label}</span>
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="font-medium text-[#1D1D1F] truncate">{label}</span>
               <span className="font-semibold text-[#1D1D1F] tabular-nums shrink-0">
                 {formatINR(c.actual_spent)}{' '}
                 <span className="font-normal text-[#86868B]">({c.share_of_spent_pct}%)</span>
@@ -184,7 +252,7 @@ export function CategoryBreakdownBars({ categories = [], lang = 'en' }) {
                 <div
                   className="absolute top-0 bottom-0 border-r-2 border-dashed border-[#86868B]/60 z-10"
                   style={{ width: `${estPct}%` }}
-                  title={`Benchmark allocation: ${formatINR(c.estimated_budget)}`}
+                  title={`Target allocation: ${formatINR(c.estimated_budget)}`}
                 />
               )}
               <div
@@ -205,7 +273,7 @@ export function MaterialVsLabourRing({ material = 0, labour = 0, work = 0, other
     { label: 'Materials', value: material, color: '#0071E3' },
     { label: 'Labour', value: labour, color: '#34C759' },
     { label: 'Work Contracts', value: work, color: '#FF9500' },
-    { label: 'Other / Land', value: other, color: '#AF52DE' },
+    { label: 'Other', value: other, color: '#AF52DE' },
   ];
 
   const radius = 56;
@@ -248,14 +316,14 @@ export function MaterialVsLabourRing({ material = 0, labour = 0, work = 0, other
         {segments.map((seg) => {
           const pct = total > 0 ? ((seg.value / total) * 100).toFixed(1) : '0.0';
           return (
-            <div key={seg.label} className="flex items-center justify-between text-sm">
+            <div key={seg.label} className="flex items-center justify-between text-xs sm:text-sm">
               <div className="flex items-center gap-2">
-                <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: seg.color }} />
+                <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
                 <span className="text-[#424245]">{seg.label}</span>
               </div>
               <div className="text-right tabular-nums">
                 <span className="font-semibold text-[#1D1D1F]">{formatINR(seg.value)}</span>
-                <span className="ml-1.5 text-xs text-[#86868B]">({pct}%)</span>
+                <span className="ml-1.5 text-[11px] text-[#86868B]">({pct}%)</span>
               </div>
             </div>
           );

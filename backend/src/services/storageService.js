@@ -102,8 +102,47 @@ export function createStorageService({ billsDir } = {}) {
     }
   };
 
+  const getStatus = () => {
+    if (provider === 'cloudinary') {
+      const missing = [];
+      if (!cleanEnv(process.env.CLOUDINARY_CLOUD_NAME)) missing.push('CLOUDINARY_CLOUD_NAME');
+      if (!cleanEnv(process.env.CLOUDINARY_API_KEY)) missing.push('CLOUDINARY_API_KEY');
+      if (!cleanEnv(process.env.CLOUDINARY_API_SECRET)) missing.push('CLOUDINARY_API_SECRET');
+      return {
+        provider: 'cloudinary',
+        persistent_cloud: true,
+        configured: missing.length === 0,
+        missing_vars: missing,
+        error: null,
+      };
+    }
+    if (provider === 's3') {
+      const missing = [];
+      if (!bucket) missing.push('S3_BUCKET');
+      if (!endpoint) missing.push('S3_ENDPOINT / AWS_ENDPOINT_URL_S3');
+      if (!accessKeyId) missing.push('S3_ACCESS_KEY_ID / AWS_ACCESS_KEY_ID');
+      if (!secretAccessKey) missing.push('S3_SECRET_ACCESS_KEY / AWS_SECRET_ACCESS_KEY');
+      return {
+        provider: isNeonStorage ? 'neon-s3' : 's3',
+        persistent_cloud: true,
+        configured: !endpointError && missing.length === 0,
+        bucket: bucket || null,
+        missing_vars: missing,
+        error: endpointError,
+      };
+    }
+    return {
+      provider: 'local',
+      persistent_cloud: false,
+      configured: true,
+      missing_vars: [],
+      error: null,
+    };
+  };
+
   return {
     provider,
+    getStatus,
 
     async uploadFile({ buffer, originalFilename, mimeType }) {
       const ext =
