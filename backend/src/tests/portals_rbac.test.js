@@ -334,6 +334,47 @@ test('Dual Portals & 3-Role RBAC: Super Admin, Project Admin, House Owner isolat
     const oaProjects = await req(ctx.baseUrl, '/api/projects', { token: oaToken });
     assert.equal(oaProjects.data.projects.length, 2); // House 1 & House 2
     assert.equal((await req(ctx.baseUrl, '/api/notifications', { token: oaToken, projectId: h3Id })).status, 403);
+
+    // Super Admin centrally sets/resets passwords for Owner A & Project Admin (rejected for short passwords & non-Super-Admin)
+    const oaId = oaLogin.data.user.id;
+    assert.equal(
+      (await req(ctx.baseUrl, `/api/users/${oaId}/password`, {
+        method: 'PUT',
+        token: oaToken,
+        body: { password: 'HackedPassword123' },
+      })).status,
+      403
+    );
+    assert.equal(
+      (await req(ctx.baseUrl, `/api/users/${oaId}/password`, {
+        method: 'PUT',
+        token: saToken,
+        body: { password: '123' },
+      })).status,
+      400
+    );
+    const resetRes = await req(ctx.baseUrl, `/api/users/${oaId}/password`, {
+      method: 'PUT',
+      token: saToken,
+      body: { password: 'OwnerNewPass#2026' },
+    });
+    assert.equal(resetRes.status, 200);
+    assert.equal(resetRes.data.updated, true);
+
+    assert.equal(
+      (await req(ctx.baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: { email: 'ownera@erp.test', password: 'Password123!', portal: 'owner' },
+      })).status,
+      401
+    );
+    assert.equal(
+      (await req(ctx.baseUrl, '/api/auth/login', {
+        method: 'POST',
+        body: { email: 'ownera@erp.test', password: 'OwnerNewPass#2026', portal: 'owner' },
+      })).status,
+      200
+    );
   } finally {
     await ctx.close();
   }

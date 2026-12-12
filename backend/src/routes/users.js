@@ -142,21 +142,42 @@ export function createUsersRouter(db) {
 
       const cleanName = String(req.body.full_name ?? existing.full_name).trim();
       const cleanPhone = String(req.body.phone ?? existing.phone ?? '').trim();
+      const cleanEmail =
+        req.body.email !== undefined
+          ? String(req.body.email).trim().toLowerCase()
+          : existing.email;
       const nextRole = req.body.role ? normalizeRole(req.body.role) : normalizeRole(existing.role);
       const nextActive = req.body.is_active !== undefined ? Boolean(req.body.is_active) : Boolean(existing.is_active);
 
+      if (!cleanName || !cleanEmail || !cleanEmail.includes('@')) {
+        return res.status(400).json({ error: 'Valid full name and email are required.' });
+      }
+      if (cleanEmail !== existing.email.toLowerCase()) {
+        const dupEmail = await db.get('SELECT id FROM users WHERE LOWER(email) = $1 AND id != $2', [
+          cleanEmail,
+          targetId,
+        ]);
+        if (dupEmail) {
+          return res.status(409).json({ error: `Another account already uses "${cleanEmail}".` });
+        }
+      }
       if (targetId === Number(req.user.id) && !nextActive) {
         return res.status(400).json({ error: 'You cannot deactivate your own logged-in account.' });
       }
+      if (req.body.password !== undefined && req.body.password !== '') {
+        if (String(req.body.password).length < 8) {
+          return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+        }
+      }
 
       await db.run(
-        `UPDATE users SET full_name = $1, phone = $2, role = $3, is_active = $4, updated_at = NOW() WHERE id = $5`,
-        [cleanName, cleanPhone, nextRole, nextActive, targetId]
+        `UPDATE users SET full_name = $1, email = $2, phone = $3, role = $4, is_active = $5, updated_at = NOW() WHERE id = $6`,
+        [cleanName, cleanEmail, cleanPhone, nextRole, nextActive, targetId]
       );
 
       if (req.body.password && String(req.body.password).length >= 8) {
         const hash = await bcrypt.hash(String(req.body.password), 10);
-        await db.run('UPDATE users SET password_hash = $1 WHERE id = $2', [hash, targetId]);
+        await db.run('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [hash, targetId]);
       }
 
       if (Array.isArray(req.body.assigned_project_ids) && nextRole !== 'SUPER_ADMIN') {
@@ -191,6 +212,35 @@ export function createUsersRouter(db) {
       });
 
       res.json({ user: updated });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // Super Admin sets/resets password for ANY user account (Super Admin, Project Admin, or House Owner)
+  router.put('/:id/password', requireSuperAdmin, async (req, res) => {
+    try {
+      const targetId = Number(req.params.id);
+      const existing = await db.get('SELECT id, full_name, email, role FROM users WHERE id = $1', [targetId]);
+      if (!existing) return res.status(404).json({ error: 'User not found.' });
+
+      const rawPassword = String(req.body.password ?? req.body.new_password ?? '');
+      if (rawPassword.length < 8) {
+        return res.status(400).json({ error: 'Password must be at least 8 characters long.' });
+      }
+
+      const hash = await bcrypt.hash(rawPassword, 10);
+      await db.run('UPDATE users SET password_hash = $1, updated_at = NOW() WHERE id = $2', [hash, targetId]);
+
+      await writeAuditLog(db, {
+        userId: req.user.id,
+        entityType: 'user',
+        entityId: targetId,
+        action: 'AUTH',
+        summary: `Super Admin set/reset password for ${existing.full_name} (${existing.email})`,
+      });
+
+      res.json({ updated: true, id: targetId, email: existing.email, role: normalizeRole(existing.role) });
     } catch (err) {
       res.status(400).json({ error: err.message });
     }

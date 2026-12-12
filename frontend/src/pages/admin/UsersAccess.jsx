@@ -1,5 +1,19 @@
 import { useEffect, useState, useCallback } from 'react';
-import { UserPlus, Shield, Users, Home, Edit3, UserX, CheckCircle2, KeyRound, Copy } from 'lucide-react';
+import {
+  UserPlus,
+  Shield,
+  Users,
+  Home,
+  Edit3,
+  UserX,
+  CheckCircle2,
+  KeyRound,
+  Copy,
+  Eye,
+  EyeOff,
+  Wand2,
+  X,
+} from 'lucide-react';
 import { api } from '../../services/api';
 import { useLabel } from '../../i18n/translations';
 import { PageHeader, SectionCard, StatTile, StatusBadge, Button, FormField, Modal, EmptyState } from '../../components/ui';
@@ -9,6 +23,22 @@ const ROLE_OPTIONS = [
   { value: 'PROJECT_ADMIN', label: 'Project Admin (Assigned Houses Only)' },
   { value: 'SUPER_ADMIN', label: 'Super Admin (Full Platform Access)' },
 ];
+
+function generateStrongPassword(length = 12) {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789@#';
+  const arr = new Uint32Array(length);
+  if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+    crypto.getRandomValues(arr);
+  } else {
+    for (let i = 0; i < length; i += 1) arr[i] = Math.floor(Math.random() * chars.length);
+  }
+  return Array.from(arr, (n) => chars[n % chars.length]).join('');
+}
+
+function getPortalLoginUrl(role) {
+  const origin = typeof window !== 'undefined' ? window.location.origin : '';
+  return `${origin}${role === 'HOUSE_OWNER' ? '/owner/login' : '/admin/login'}`;
+}
 
 export default function UsersAccess({ projects = [], currentUser, lang, onPortfolioChanged }) {
   const L = useLabel(lang);
@@ -26,6 +56,15 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
     is_active: true,
     assigned_project_ids: [],
   });
+  const [showFormPwd, setShowFormPwd] = useState(false);
+
+  const [pwdModalUser, setPwdModalUser] = useState(null);
+  const [pwdForm, setPwdForm] = useState({ password: '', confirm_password: '' });
+  const [showResetPwd, setShowResetPwd] = useState(false);
+  const [pwdErr, setPwdErr] = useState('');
+  const [savingPwd, setSavingPwd] = useState(false);
+
+  const [sharedCreds, setSharedCreds] = useState(null);
   const [errMsg, setErrMsg] = useState('');
   const [banner, setBanner] = useState('');
   const [saving, setSaving] = useState(false);
@@ -58,6 +97,7 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
       is_active: true,
       assigned_project_ids: [],
     });
+    setShowFormPwd(false);
     setErrMsg('');
     setModalOpen(true);
   };
@@ -73,8 +113,16 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
       is_active: Boolean(u.is_active),
       assigned_project_ids: (u.assigned_projects || []).map((p) => Number(p.project_id)),
     });
+    setShowFormPwd(false);
     setErrMsg('');
     setModalOpen(true);
+  };
+
+  const openPasswordModal = (u) => {
+    setPwdModalUser(u);
+    setPwdForm({ password: '', confirm_password: '' });
+    setShowResetPwd(false);
+    setPwdErr('');
   };
 
   const toggleProjectId = (pid) => {
@@ -93,12 +141,16 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
   const handleSave = async (e) => {
     e.preventDefault();
     if (saving) return;
+    if (form.password && form.password.length < 8) {
+      return setErrMsg('Password must be at least 8 characters long.');
+    }
     setSaving(true);
     setErrMsg('');
     try {
       if (editing) {
         await api.updateUser(editing.id, {
           full_name: form.full_name,
+          email: form.email,
           phone: form.phone,
           role: form.role,
           is_active: form.is_active,
@@ -106,9 +158,25 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
           assigned_project_ids: form.role === 'SUPER_ADMIN' ? [] : form.assigned_project_ids,
         });
         setBanner(`Updated account for ${form.full_name}.`);
+        if (form.password) {
+          setSharedCreds({
+            full_name: form.full_name,
+            email: form.email,
+            password: form.password,
+            role: form.role,
+            url: getPortalLoginUrl(form.role),
+          });
+        }
       } else {
         await api.createUser(form);
-        setBanner(`Created ${form.role} account for ${form.full_name} and saved house assignments.`);
+        setBanner(`Created ${form.role} account for ${form.full_name}.`);
+        setSharedCreds({
+          full_name: form.full_name,
+          email: form.email,
+          password: form.password,
+          role: form.role,
+          url: getPortalLoginUrl(form.role),
+        });
       }
       setModalOpen(false);
       await loadUsers();
@@ -117,6 +185,35 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
       setErrMsg(err.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleResetPassword = async (e) => {
+    e.preventDefault();
+    if (!pwdModalUser || savingPwd) return;
+    if (!pwdForm.password || pwdForm.password.length < 8) {
+      return setPwdErr('Password must be at least 8 characters long.');
+    }
+    if (pwdForm.password !== pwdForm.confirm_password) {
+      return setPwdErr('Passwords do not match.');
+    }
+    setSavingPwd(true);
+    setPwdErr('');
+    try {
+      await api.setUserPassword(pwdModalUser.id, pwdForm.password);
+      setBanner(`Password updated for ${pwdModalUser.full_name} (${pwdModalUser.email}).`);
+      setSharedCreds({
+        full_name: pwdModalUser.full_name,
+        email: pwdModalUser.email,
+        password: pwdForm.password,
+        role: pwdModalUser.role,
+        url: getPortalLoginUrl(pwdModalUser.role),
+      });
+      setPwdModalUser(null);
+    } catch (err) {
+      setPwdErr(err.message);
+    } finally {
+      setSavingPwd(false);
     }
   };
 
@@ -130,6 +227,13 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
     }
   };
 
+  const copyCredentials = (creds) => {
+    const portalName = creds.role === 'HOUSE_OWNER' ? 'House Owner Portal' : 'Admin Portal';
+    const text = `My Dream Home (${portalName})\nLogin URL: ${creds.url}\nEmail: ${creds.email}\nPassword: ${creds.password}`;
+    navigator.clipboard?.writeText(text);
+    setBanner(`Copied login URL, email & password for ${creds.full_name}.`);
+  };
+
   const ownerCount = users.filter((u) => u.role === 'HOUSE_OWNER').length;
   const projAdminCount = users.filter((u) => u.role === 'PROJECT_ADMIN').length;
   const superAdminCount = users.filter((u) => u.role === 'SUPER_ADMIN').length;
@@ -137,14 +241,17 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={L('Role-Based Access & Portal Control', 'பயனர் அணுகல் & உரிமையாளர்கள்')}
+        eyebrow={L('Super Admin Password & Access Control', 'சூப்பர் அட்மின் கடவுச்சொல் & பயனர் நிர்வாகம்')}
         title={L('House Owners & Admin Management', 'வீட்டு உரிமையாளர்கள் & நிர்வாகிகள்')}
         subtitle={L(
-          'Create House Owner & Project Admin accounts and assign authorized houses cleanly without mixing access.',
-          'உரிமையாளர்கள் மற்றும் திட்ட நிர்வாகிகளை உருவாக்கி வீடுகளை ஒதுக்கீடு செய்யவும்.'
+          'Create separate logins and set or reset passwords anytime for Super Admins, Project Admins, and House Owners.',
+          'சூப்பர் அட்மின் மூலமாகவே அனைத்து நிர்வாகிகள் மற்றும் வீட்டு உரிமையாளர்களுக்கும் Password அமைக்கலாம் / மாற்றலாம்.'
         )}
         actions={
           <>
+            <Button variant="dark" size="sm" onClick={() => openNew('SUPER_ADMIN')}>
+              <KeyRound className="h-4 w-4" /> + Super Admin
+            </Button>
             <Button variant="secondary" size="sm" onClick={() => openNew('PROJECT_ADMIN')}>
               <Shield className="h-4 w-4 text-[#0071E3]" /> + Project Admin
             </Button>
@@ -162,6 +269,48 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
         </div>
       )}
 
+      {sharedCreds && (
+        <div className="erp-card p-4 border border-blue-200 bg-blue-50/50 space-y-2">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold text-[#0071E3]">
+                Ready to Share Login Details — {sharedCreds.full_name} ({sharedCreds.role})
+              </p>
+              <p className="text-[11px] text-[#6E6E73]">
+                Copy these credentials now to share via WhatsApp or SMS. Password is encrypted cleanly once dismissed.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSharedCreds(null)}
+              className="rounded-lg p-1 text-[#6E6E73] hover:bg-white"
+              title="Dismiss"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-xl bg-white p-3 border border-black/[0.06] text-xs">
+            <div>
+              <span className="text-[10px] uppercase text-[#86868B] block">Login URL</span>
+              <span className="font-mono text-[11px] break-all">{sharedCreds.url}</span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase text-[#86868B] block">Email</span>
+              <span className="font-mono text-[11px] break-all">{sharedCreds.email}</span>
+            </div>
+            <div>
+              <span className="text-[10px] uppercase text-[#86868B] block">Password</span>
+              <span className="font-mono font-bold text-[11px] break-all">{sharedCreds.password}</span>
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <Button size="sm" onClick={() => copyCredentials(sharedCreds)}>
+              <Copy className="h-3.5 w-3.5" /> Copy Login URL + Email + Password
+            </Button>
+          </div>
+        </div>
+      )}
+
       {/* Dedicated Separated Portal Login URLs */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
         <div className="erp-card p-3.5 flex items-center justify-between gap-2 bg-blue-50/40 border border-blue-200/70">
@@ -170,14 +319,14 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
               House Owner Login URL (Share with Client)
             </p>
             <p className="text-xs font-mono text-[#1D1D1F] truncate">
-              {typeof window !== 'undefined' ? `${window.location.origin}/owner/login` : '/owner/login'}
+              {getPortalLoginUrl('HOUSE_OWNER')}
             </p>
           </div>
           <Button
             size="sm"
             variant="secondary"
             onClick={() => {
-              const url = `${window.location.origin}/owner/login`;
+              const url = getPortalLoginUrl('HOUSE_OWNER');
               navigator.clipboard?.writeText(url);
               setBanner(`Copied House Owner Login URL: ${url}`);
             }}
@@ -191,14 +340,14 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
               Admin / Builder Login URL (Staff Only)
             </p>
             <p className="text-xs font-mono text-[#1D1D1F] truncate">
-              {typeof window !== 'undefined' ? `${window.location.origin}/admin/login` : '/admin/login'}
+              {getPortalLoginUrl('SUPER_ADMIN')}
             </p>
           </div>
           <Button
             size="sm"
             variant="secondary"
             onClick={() => {
-              const url = `${window.location.origin}/admin/login`;
+              const url = getPortalLoginUrl('SUPER_ADMIN');
               navigator.clipboard?.writeText(url);
               setBanner(`Copied Admin Login URL: ${url}`);
             }}
@@ -242,7 +391,7 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
           <EmptyState
             icon={Users}
             title="No accounts match this filter"
-            description="Create a House Owner or Project Admin account and assign them to specific houses."
+            description="Create a House Owner, Project Admin, or Super Admin account and set their password directly."
             action={
               <Button size="sm" onClick={() => openNew('HOUSE_OWNER')}>
                 <UserPlus className="h-4 w-4" /> Create House Owner
@@ -255,10 +404,10 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
               <thead>
                 <tr className="border-b border-[#E5E5EA] bg-[#F5F5F7]/70 text-[11px] font-semibold uppercase text-[#6E6E73]">
                   <th className="py-3 px-4">User</th>
-                  <th className="py-3 px-4">Role & Portal</th>
+                  <th className="py-3 px-4">Role & Login Portal</th>
                   <th className="py-3 px-4">Assigned Houses</th>
                   <th className="py-3 px-4">Status</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
+                  <th className="py-3 px-4 text-right">Actions & Password</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#F2F2F7]">
@@ -277,7 +426,7 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
                         {u.role}
                       </StatusBadge>
                       <div className="text-[10.5px] text-[#86868B] mt-0.5">
-                        {u.role === 'HOUSE_OWNER' ? '/owner portal' : '/admin portal'}
+                        {u.role === 'HOUSE_OWNER' ? '/owner/login' : '/admin/login'}
                       </div>
                     </td>
                     <td className="py-3 px-4 text-xs">
@@ -303,11 +452,19 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
                         {u.is_active ? 'Active' : 'Disabled'}
                       </StatusBadge>
                     </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
+                    <td className="py-3 px-4 text-right whitespace-nowrap space-x-1">
+                      <button
+                        type="button"
+                        onClick={() => openPasswordModal(u)}
+                        className="inline-flex items-center gap-1 rounded-lg bg-[#F5F5F7] px-2.5 py-1.5 text-xs font-semibold text-[#1D1D1F] hover:bg-[#E5E5EA] transition"
+                        title="Set or Reset Password"
+                      >
+                        <KeyRound className="h-3.5 w-3.5 text-[#0071E3]" /> Set Password
+                      </button>
                       <button
                         type="button"
                         onClick={() => openEdit(u)}
-                        className="rounded-lg p-1.5 text-[#0071E3] hover:bg-blue-50"
+                        className="rounded-lg p-1.5 text-[#0071E3] hover:bg-blue-50 align-middle"
                         title="Edit user & house assignments"
                       >
                         <Edit3 className="h-4 w-4" />
@@ -316,7 +473,7 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
                         <button
                           type="button"
                           onClick={() => handleDeactivate(u)}
-                          className="rounded-lg p-1.5 text-[#FF3B30] hover:bg-red-50"
+                          className="rounded-lg p-1.5 text-[#FF3B30] hover:bg-red-50 align-middle"
                           title="Deactivate user"
                         >
                           <UserX className="h-4 w-4" />
@@ -331,12 +488,90 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
         )}
       </SectionCard>
 
+      {/* Dedicated Super Admin Password Set / Reset Modal */}
+      <Modal
+        open={Boolean(pwdModalUser)}
+        onClose={() => setPwdModalUser(null)}
+        title={`Set / Reset Password: ${pwdModalUser?.full_name || ''}`}
+        subtitle={`${pwdModalUser?.email || ''} • ${pwdModalUser?.role || ''}`}
+        maxWidth="max-w-md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPwdModalUser(null)}>Cancel</Button>
+            <Button type="submit" form="reset-pwd-form" disabled={savingPwd}>
+              {savingPwd ? 'Updating...' : 'Save New Password'}
+            </Button>
+          </>
+        }
+      >
+        {pwdErr && (
+          <div className="mb-3 rounded-xl bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-700">
+            {pwdErr}
+          </div>
+        )}
+        <form id="reset-pwd-form" onSubmit={handleResetPassword} className="space-y-4">
+          <div className="flex items-center justify-between rounded-xl bg-[#F5F5F7] px-3 py-2 text-xs">
+            <span className="text-[#6E6E73]">
+              Login URL: <strong className="text-[#1D1D1F]">{pwdModalUser?.role === 'HOUSE_OWNER' ? '/owner/login' : '/admin/login'}</strong>
+            </span>
+            <button
+              type="button"
+              onClick={() => {
+                const pwd = generateStrongPassword(10);
+                setPwdForm({ password: pwd, confirm_password: pwd });
+                setShowResetPwd(true);
+              }}
+              className="inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1 font-semibold text-[#0071E3] shadow-xs hover:bg-blue-50"
+            >
+              <Wand2 className="h-3.5 w-3.5" /> Generate
+            </button>
+          </div>
+
+          <FormField label="New Password (min 8 characters)" required>
+            <div className="relative">
+              <KeyRound className="h-3.5 w-3.5 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type={showResetPwd ? 'text' : 'password'}
+                required
+                minLength={8}
+                value={pwdForm.password}
+                onChange={(e) => setPwdForm({ ...pwdForm, password: e.target.value })}
+                className="apple-input !pl-8 !pr-9"
+                placeholder="Enter new password"
+              />
+              <button
+                type="button"
+                onClick={() => setShowResetPwd((v) => !v)}
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#86868B] hover:text-[#1D1D1F]"
+              >
+                {showResetPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+              </button>
+            </div>
+          </FormField>
+
+          <FormField label="Confirm Password" required>
+            <div className="relative">
+              <KeyRound className="h-3.5 w-3.5 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type={showResetPwd ? 'text' : 'password'}
+                required
+                minLength={8}
+                value={pwdForm.confirm_password}
+                onChange={(e) => setPwdForm({ ...pwdForm, confirm_password: e.target.value })}
+                className="apple-input !pl-8"
+                placeholder="Re-enter password"
+              />
+            </div>
+          </FormField>
+        </form>
+      </Modal>
+
       {/* Create / Edit Account & House Assignments Modal */}
       <Modal
         open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editing ? `Edit Account: ${editing.full_name}` : 'Create Owner / Admin Account'}
-        subtitle="Set portal role and explicitly assign one or more houses"
+        subtitle="Set portal role, login email, password, and assign authorized houses"
         maxWidth="max-w-lg"
         footer={
           <>
@@ -375,31 +610,49 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <FormField label="Email Address" required>
+            <FormField label="Login Email Address" required>
               <input
                 type="email"
                 required
-                disabled={Boolean(editing)}
                 value={form.email}
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
-                className="apple-input disabled:bg-[#F5F5F7]"
+                className="apple-input"
               />
             </FormField>
             <FormField
-              label={editing ? 'Reset Password (optional)' : 'Password (min 8 chars)'}
+              label={editing ? 'New Password (optional)' : 'Password (min 8 chars)'}
               required={!editing}
             >
-              <div className="relative">
-                <KeyRound className="h-3.5 w-3.5 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  required={!editing}
-                  minLength={form.password ? 8 : undefined}
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  className="apple-input !pl-8"
-                  placeholder={editing ? 'Leave blank to keep' : 'Min 8 chars'}
-                />
+              <div className="space-y-1">
+                <div className="relative">
+                  <KeyRound className="h-3.5 w-3.5 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type={showFormPwd ? 'text' : 'password'}
+                    required={!editing}
+                    minLength={form.password ? 8 : undefined}
+                    value={form.password}
+                    onChange={(e) => setForm({ ...form, password: e.target.value })}
+                    className="apple-input !pl-8 !pr-9"
+                    placeholder={editing ? 'Leave blank to keep' : 'Min 8 chars'}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowFormPwd((v) => !v)}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#86868B] hover:text-[#1D1D1F]"
+                  >
+                    {showFormPwd ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setForm((prev) => ({ ...prev, password: generateStrongPassword(10) }));
+                    setShowFormPwd(true);
+                  }}
+                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#0071E3] hover:underline"
+                >
+                  <Wand2 className="h-3 w-3" /> Auto-generate password
+                </button>
               </div>
             </FormField>
           </div>

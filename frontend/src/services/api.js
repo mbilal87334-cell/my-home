@@ -241,6 +241,8 @@ export const api = {
   getUsers: (role = '') => request(`/users${role ? `?role=${encodeURIComponent(role)}` : ''}`),
   createUser: (payload) => request('/users', { method: 'POST', body: JSON.stringify(payload) }),
   updateUser: (id, payload) => request(`/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  setUserPassword: (id, password) =>
+    request(`/users/${id}/password`, { method: 'PUT', body: JSON.stringify({ password }) }),
   deactivateUser: (id) => request(`/users/${id}`, { method: 'DELETE' }),
   getProjectAssignments: (projectId) => request(`/projects/${projectId}/assignments`),
   assignProjectUser: (projectId, payload) =>
