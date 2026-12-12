@@ -40,7 +40,8 @@ export function createStorageService({ billsDir } = {}) {
   const secretAccessKey = cleanEnv(process.env.S3_SECRET_ACCESS_KEY) || cleanEnv(process.env.AWS_SECRET_ACCESS_KEY);
   const endpoint = cleanEnv(process.env.S3_ENDPOINT) || cleanEnv(process.env.AWS_ENDPOINT_URL_S3) || undefined;
   const region = cleanEnv(process.env.S3_REGION) || cleanEnv(process.env.AWS_REGION) || 'auto';
-  const bucket = cleanEnv(process.env.S3_BUCKET) || (cleanEnv(process.env.AWS_ENDPOINT_URL_S3) ? 'uploads' : '');
+  const isNeonStorage = Boolean(cleanEnv(process.env.AWS_ENDPOINT_URL_S3) || (endpoint && endpoint.includes('neon')));
+  const bucket = cleanEnv(process.env.S3_BUCKET) || (isNeonStorage ? 'uploads' : '');
 
   const provider =
     process.env.CLOUD_STORAGE_PROVIDER ||
@@ -56,9 +57,20 @@ export function createStorageService({ billsDir } = {}) {
         accessKeyId,
         secretAccessKey,
       },
-      forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true' || Boolean(process.env.AWS_ENDPOINT_URL_S3),
+      forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true' || isNeonStorage,
     });
   }
+
+  const assertS3Configured = () => {
+    const missing = [];
+    if (!bucket) missing.push('S3_BUCKET (set to uploads for Neon)');
+    if (!endpoint) missing.push('AWS_ENDPOINT_URL_S3 or S3_ENDPOINT');
+    if (!accessKeyId) missing.push('AWS_ACCESS_KEY_ID or S3_ACCESS_KEY_ID');
+    if (!secretAccessKey) missing.push('AWS_SECRET_ACCESS_KEY or S3_SECRET_ACCESS_KEY');
+    if (missing.length) {
+      throw new Error(`Cloud storage not configured yet. Missing Render env vars: ${missing.join(', ')}`);
+    }
+  };
 
   return {
     provider,
@@ -72,6 +84,7 @@ export function createStorageService({ billsDir } = {}) {
         .toString('hex')}${ext}`;
 
       if (provider === 's3') {
+        assertS3Configured();
         await s3Client.send(
           new PutObjectCommand({
             Bucket: bucket,
@@ -132,6 +145,7 @@ export function createStorageService({ billsDir } = {}) {
 
     async getFileStreamOrBuffer(bill) {
       if (bill.storage_provider === 's3') {
+        assertS3Configured();
         const resp = await s3Client.send(
           new GetObjectCommand({
             Bucket: bucket,
