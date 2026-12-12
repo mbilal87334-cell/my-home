@@ -38,7 +38,20 @@ export default function Dashboard({
   const [savingStageId, setSavingStageId] = useState(null);
   const [previewBill, setPreviewBill] = useState(null);
 
-  if (!dashboard) return null;
+  if (!dashboard) {
+    return (
+      <div className="space-y-4">
+        <div className="erp-card p-6 sm:p-8 text-center text-sm text-[#6E6E73]">
+          {L('Loading house construction dashboard...', 'வீடு கட்டுமான முகப்பு ஏற்றப்படுகிறது...')}
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {[1, 2, 3].map((k) => (
+            <div key={k} className="erp-card h-28 animate-pulse bg-white/70" />
+          ))}
+        </div>
+      </div>
+    );
+  }
   const {
     project,
     kpis,

@@ -5,7 +5,13 @@ import { Button, PageHeader, SectionCard } from '../components/ui';
 
 export default function Floors({ dashboard, lang, onSelectFloorExpenses }) {
   const L = useLabel(lang);
-  if (!dashboard) return null;
+  if (!dashboard) {
+    return (
+      <div className="erp-card p-10 text-center text-sm text-[#6E6E73]">
+        {L('Loading floor-wise expense tracking...', 'தள வாரியான செலவு விவரங்கள் ஏற்றப்படுகிறது...')}
+      </div>
+    );
+  }
 
   const { floor_breakdown = [], kpis } = dashboard;
   const sumFloorsTotal = floor_breakdown.reduce((s, f) => s + Number(f.total_expenses || 0), 0);

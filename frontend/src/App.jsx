@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback } from 'react';
 import Layout from './components/Layout';
 import OwnerLayout from './components/OwnerLayout';
+import ErrorBoundary from './components/ErrorBoundary';
 import ProjectModal from './components/ProjectModal';
 import AuthPage from './pages/AuthPage';
 import Projects from './pages/Projects';
@@ -126,16 +127,38 @@ export default function App() {
         setActiveProjectIdState(targetId);
       }
 
-      const [dashRes, catRes, anaRes, notifRes] = await Promise.all([
+      const [dashOutcome, catOutcome, anaOutcome, notifOutcome] = await Promise.allSettled([
         api.getDashboard(selectedMonth),
         api.getCategories(),
         api.getAnalytics(),
-        api.getNotifications().catch(() => ({ unread_count: 0 })),
+        api.getNotifications(),
       ]);
-      setDashboard(dashRes);
-      setCategories(catRes.categories || []);
-      setFloors(catRes.floors || dashRes.floors || []);
-      setAnalytics(anaRes);
+
+      const unauthErr = [dashOutcome, catOutcome, anaOutcome].find(
+        (o) => o.status === 'rejected' && o.reason?.status === 401
+      );
+      if (unauthErr) {
+        setUser(null);
+        setAuthToken(null);
+        return;
+      }
+
+      const firstErr = [dashOutcome, catOutcome, anaOutcome].find((o) => o.status === 'rejected');
+      if (firstErr) {
+        setLoadError(firstErr.reason?.message || 'Unable to load some project metrics.');
+      }
+
+      const dashRes = dashOutcome.status === 'fulfilled' ? dashOutcome.value : null;
+      const catRes = catOutcome.status === 'fulfilled' ? catOutcome.value : null;
+      const anaRes = anaOutcome.status === 'fulfilled' ? anaOutcome.value : null;
+      const notifRes = notifOutcome.status === 'fulfilled' ? notifOutcome.value : { unread_count: 0 };
+
+      if (dashRes) setDashboard(dashRes);
+      if (catRes || dashRes) {
+        setCategories(catRes?.categories || []);
+        setFloors(catRes?.floors || dashRes?.floors || []);
+      }
+      if (anaRes) setAnalytics(anaRes);
       setUnreadCount(notifRes?.unread_count || 0);
     } catch (err) {
       if (err.status === 401) {
@@ -235,17 +258,19 @@ export default function App() {
           </div>
         )}
 
-        <OwnerPortal
-          key={`owner-${activeProjectId}`}
-          activeTab={ownerTab}
-          onNavigate={setOwnerTab}
-          dashboard={dashboard}
-          analytics={analytics}
-          user={user}
-          lang={lang}
-          onUserUpdated={setUser}
-          onNotificationsChanged={setUnreadCount}
-        />
+        <ErrorBoundary key={`eb-owner-${ownerTab}-${activeProjectId}`} onReset={refreshCore}>
+          <OwnerPortal
+            key={`owner-${activeProjectId}`}
+            activeTab={ownerTab}
+            onNavigate={setOwnerTab}
+            dashboard={dashboard}
+            analytics={analytics}
+            user={user}
+            lang={lang}
+            onUserUpdated={setUser}
+            onNotificationsChanged={setUnreadCount}
+          />
+        </ErrorBoundary>
       </OwnerLayout>
     );
   }
@@ -289,6 +314,7 @@ export default function App() {
         </div>
       )}
 
+      <ErrorBoundary key={`eb-admin-${activeTab}-${activeProjectId}`} onReset={refreshCore}>
       {activeTab === 'projects' && (
         <Projects
           activeProjectId={activeProjectId}
@@ -415,6 +441,7 @@ export default function App() {
           onUserUpdated={setUser}
         />
       )}
+      </ErrorBoundary>
 
       {isSuperAdmin && (
         <ProjectModal

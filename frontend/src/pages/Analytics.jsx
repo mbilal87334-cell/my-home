@@ -11,7 +11,13 @@ import { PageHeader, SectionCard, StatTile } from '../components/ui';
 
 export default function Analytics({ analytics, lang }) {
   const L = useLabel(lang);
-  if (!analytics) return null;
+  if (!analytics) {
+    return (
+      <div className="erp-card p-10 text-center text-sm text-[#6E6E73]">
+        {L('Loading financial analytics & charts...', 'நிதி பகுப்பாய்வு மற்றும் விளக்கப்படங்கள் ஏற்றப்படுகிறது...')}
+      </div>
+    );
+  }
 
   const { summary, category_breakdown, monthly_series, material_vs_labour, floor_breakdown = [] } = analytics;
   const { kpis, project } = summary;
