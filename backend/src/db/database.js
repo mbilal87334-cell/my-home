@@ -164,18 +164,31 @@ function createPgWrapper(pool) {
   };
 }
 
+export function sanitizeDatabaseUrl(raw) {
+  if (!raw) return '';
+  let val = String(raw).trim();
+  const match = val.match(/(postgres(?:ql)?:\/\/[^\s'"]+)/i);
+  if (match) {
+    return match[1];
+  }
+  throw new Error(
+    'Invalid DATABASE_URL format: it must start with "postgresql://" (remove any "psql", "-h", or quotes).'
+  );
+}
+
 export async function createDatabase({
   databaseUrl = process.env.DATABASE_URL,
   sqlitePath = DEFAULT_DB_PATH,
 } = {}) {
   let db;
   if (databaseUrl) {
-    const isLocalHost = databaseUrl.includes('localhost') || databaseUrl.includes('127.0.0.1');
+    const cleanUrl = sanitizeDatabaseUrl(databaseUrl);
+    const isLocalHost = cleanUrl.includes('localhost') || cleanUrl.includes('127.0.0.1');
     const ssl =
       process.env.PGSSLMODE === 'disable' || isLocalHost
         ? false
         : { rejectUnauthorized: false };
-    const pool = new Pool({ connectionString: databaseUrl, ssl });
+    const pool = new Pool({ connectionString: cleanUrl, ssl });
     db = createPgWrapper(pool);
     const sql = fs.readFileSync(PG_MIGRATION_PATH, 'utf8');
     await db.exec(sql);
