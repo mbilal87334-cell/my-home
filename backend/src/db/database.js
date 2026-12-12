@@ -1,5 +1,4 @@
 import { Pool } from 'pg';
-import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -185,6 +184,7 @@ export async function createDatabase({
       ['001_initial_postgresql']
     );
   } else {
+    const { DatabaseSync } = await import('node:sqlite');
     if (sqlitePath !== ':memory:') {
       fs.mkdirSync(path.dirname(sqlitePath), { recursive: true });
     }
