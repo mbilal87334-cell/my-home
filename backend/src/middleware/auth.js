@@ -1,0 +1,72 @@
+import jwt from 'jsonwebtoken';
+import crypto from 'node:crypto';
+
+const FALLBACK_DEV_SECRET = crypto.randomBytes(32).toString('hex');
+
+export function getJwtSecret() {
+  if (process.env.JWT_SECRET && process.env.JWT_SECRET.length >= 16) {
+    return process.env.JWT_SECRET;
+  }
+  if (process.env.NODE_ENV === 'production') {
+    throw new Error('JWT_SECRET environment variable (min 16 chars) is required in production.');
+  }
+  return process.env.DEV_JWT_SECRET || FALLBACK_DEV_SECRET;
+}
+
+export function signAuthToken(user) {
+  return jwt.sign(
+    {
+      sub: user.id,
+      email: user.email,
+      role: user.role,
+      name: user.full_name,
+    },
+    getJwtSecret(),
+    { expiresIn: '7d' }
+  );
+}
+
+export function verifyAuthToken(token) {
+  return jwt.verify(token, getJwtSecret());
+}
+
+export function extractTokenFromRequest(req) {
+  const authHeader = req.headers.authorization || '';
+  if (authHeader.startsWith('Bearer ')) {
+    return authHeader.slice(7).trim();
+  }
+  if (req.cookies?.hct_token) {
+    return req.cookies.hct_token;
+  }
+  return null;
+}
+
+export function requireAuth(db) {
+  return async (req, res, next) => {
+    try {
+      const token = extractTokenFromRequest(req);
+      if (!token) {
+        return res.status(401).json({ error: 'Authentication required. Please log in.' });
+      }
+      const payload = verifyAuthToken(token);
+      const user = await db.get(
+        `SELECT id, full_name, email, phone, role, preferred_lang, is_active FROM users WHERE id = $1`,
+        [Number(payload.sub)]
+      );
+      if (!user || !user.is_active) {
+        return res.status(401).json({ error: 'Invalid or deactivated user session.' });
+      }
+      req.user = user;
+      next();
+    } catch (_err) {
+      return res.status(401).json({ error: 'Session expired or invalid token. Please log in again.' });
+    }
+  };
+}
+
+export function requireAdmin(req, res, next) {
+  if (!req.user || req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Admin privileges required for this action.' });
+  }
+  next();
+}

@@ -1,0 +1,40 @@
+services:
+  - type: web
+    name: my-dream-home-construction
+    runtime: node
+    plan: free
+    region: singapore
+    autoDeploy: true
+    buildCommand: npm run render:build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        fromDatabase:
+          name: dream-home-postgres
+          property: connectionString
+      - key: JWT_SECRET
+        generateValue: true
+      - key: CLOUD_STORAGE_PROVIDER
+        value: s3
+      - key: S3_BUCKET
+        sync: false
+      - key: S3_REGION
+        value: auto
+      - key: S3_ENDPOINT
+        sync: false
+      - key: S3_ACCESS_KEY_ID
+        sync: false
+      - key: S3_SECRET_ACCESS_KEY
+        sync: false
+      - key: S3_PUBLIC_BASE_URL
+        sync: false
+
+databases:
+  - name: dream-home-postgres
+    plan: free
+    region: singapore
+    databaseName: dream_home
+    user: dream_home_admin

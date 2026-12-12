@@ -1,0 +1,26 @@
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Environment & Secrets (NEVER commit)
+.env
+.env.local
+.env.*.local
+**/.env
+
+# Local Database Files, Backups & Local Bill Uploads
+backend/data/
+backend/backups/*.db
+backend/storage/
+*.db
+*.db-shm
+*.db-wal
+
+# Build Outputs (rebuilt on Render during deploy)
+frontend/dist/
+
+# Logs & OS Files
+logs/
+*.log
+.DS_Store
+Thumbs.db

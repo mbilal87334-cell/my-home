@@ -1,0 +1,162 @@
+import { S3Client, PutObjectCommand, GetObjectCommand, DeleteObjectCommand } from '@aws-sdk/client-s3';
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import path from 'node:path';
+
+/**
+ * Validates file signatures (magic bytes) to prevent spoofed MIME uploads.
+ */
+export function validateFileMagicBytes(buffer, mimeType) {
+  if (!buffer || buffer.length < 4) return false;
+  if (mimeType === 'application/pdf') {
+    return buffer.subarray(0, 4).toString('utf8') === '%PDF';
+  }
+  if (mimeType === 'image/png') {
+    return buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+  }
+  if (mimeType === 'image/jpeg') {
+    return buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+  }
+  if (mimeType === 'image/gif') {
+    const hdr = buffer.subarray(0, 4).toString('utf8');
+    return hdr === 'GIF8';
+  }
+  if (mimeType === 'image/webp') {
+    return (
+      buffer.subarray(0, 4).toString('utf8') === 'RIFF' &&
+      buffer.subarray(8, 12).toString('utf8') === 'WEBP'
+    );
+  }
+  return false;
+}
+
+export function createStorageService({ billsDir } = {}) {
+  const provider =
+    process.env.CLOUD_STORAGE_PROVIDER ||
+    (process.env.S3_BUCKET && process.env.S3_ACCESS_KEY_ID ? 's3' : '') ||
+    (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY ? 'cloudinary' : 'local');
+
+  let s3Client = null;
+  if (provider === 's3') {
+    s3Client = new S3Client({
+      region: process.env.S3_REGION || 'auto',
+      endpoint: process.env.S3_ENDPOINT || undefined,
+      credentials: {
+        accessKeyId: process.env.S3_ACCESS_KEY_ID,
+        secretAccessKey: process.env.S3_SECRET_ACCESS_KEY,
+      },
+      forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true',
+    });
+  }
+
+  return {
+    provider,
+
+    async uploadFile({ buffer, originalFilename, mimeType }) {
+      const ext =
+        path.extname(originalFilename || '').toLowerCase() ||
+        (mimeType === 'application/pdf' ? '.pdf' : '.jpg');
+      const key = `bills/${new Date().toISOString().slice(0, 7)}/bill_${Date.now()}_${crypto
+        .randomBytes(5)
+        .toString('hex')}${ext}`;
+
+      if (provider === 's3') {
+        const bucket = process.env.S3_BUCKET;
+        await s3Client.send(
+          new PutObjectCommand({
+            Bucket: bucket,
+            Key: key,
+            Body: buffer,
+            ContentType: mimeType,
+          })
+        );
+        const publicBase = process.env.S3_PUBLIC_BASE_URL
+          ? process.env.S3_PUBLIC_BASE_URL.replace(/\/$/, '')
+          : null;
+        const fileUrl = publicBase ? `${publicBase}/${key}` : `s3://${bucket}/${key}`;
+        return { storage_provider: 's3', storage_key: key, file_url: fileUrl };
+      }
+
+      if (provider === 'cloudinary') {
+        const cloudName = process.env.CLOUDINARY_CLOUD_NAME;
+        const apiKey = process.env.CLOUDINARY_API_KEY;
+        const apiSecret = process.env.CLOUDINARY_API_SECRET;
+        const timestamp = Math.floor(Date.now() / 1000);
+        const folder = process.env.CLOUDINARY_FOLDER || 'dream-home-bills';
+        const sigStr = `folder=${folder}&timestamp=${timestamp}${apiSecret}`;
+        const signature = crypto.createHash('sha1').update(sigStr).digest('hex');
+
+        const resourceType = mimeType === 'application/pdf' ? 'raw' : 'image';
+        const form = new FormData();
+        form.append('file', new Blob([buffer], { type: mimeType }), originalFilename);
+        form.append('api_key', apiKey);
+        form.append('timestamp', String(timestamp));
+        form.append('folder', folder);
+        form.append('signature', signature);
+
+        const resp = await fetch(
+          `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`,
+          { method: 'POST', body: form }
+        );
+        const data = await resp.json();
+        if (!resp.ok) {
+          throw new Error(data?.error?.message || 'Cloudinary upload failed');
+        }
+        return {
+          storage_provider: 'cloudinary',
+          storage_key: data.public_id,
+          file_url: data.secure_url,
+        };
+      }
+
+      // Local fallback (development & test environments)
+      fs.mkdirSync(billsDir, { recursive: true });
+      const flatName = path.basename(key);
+      fs.writeFileSync(path.join(billsDir, flatName), buffer);
+      return {
+        storage_provider: 'local',
+        storage_key: flatName,
+        file_url: `/local-storage/bills/${flatName}`,
+      };
+    },
+
+    async getFileStreamOrBuffer(bill) {
+      if (bill.storage_provider === 's3') {
+        const resp = await s3Client.send(
+          new GetObjectCommand({
+            Bucket: process.env.S3_BUCKET,
+            Key: bill.storage_key,
+          })
+        );
+        const chunks = [];
+        for await (const chunk of resp.Body) chunks.push(chunk);
+        return Buffer.concat(chunks);
+      }
+
+      if (bill.storage_provider === 'cloudinary') {
+        const resp = await fetch(bill.file_url);
+        if (!resp.ok) throw new Error('Unable to fetch file from Cloudinary');
+        return Buffer.from(await resp.arrayBuffer());
+      }
+
+      const filePath = path.join(billsDir, bill.storage_key);
+      if (!fs.existsSync(filePath)) return null;
+      return fs.readFileSync(filePath);
+    },
+
+    async deleteStoredFile(bill) {
+      try {
+        if (bill.storage_provider === 's3' && s3Client) {
+          await s3Client.send(
+            new DeleteObjectCommand({ Bucket: process.env.S3_BUCKET, Key: bill.storage_key })
+          );
+        } else if (bill.storage_provider === 'local') {
+          const p = path.join(billsDir, bill.storage_key);
+          if (fs.existsSync(p)) fs.unlinkSync(p);
+        }
+      } catch (_err) {
+        // Keep metadata soft-delete resilient even if remote cleanup warns
+      }
+    },
+  };
+}

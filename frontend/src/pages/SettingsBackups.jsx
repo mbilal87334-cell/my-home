@@ -1,0 +1,375 @@
+import { useEffect, useState, useCallback } from 'react';
+import {
+  Database,
+  Download,
+  Save,
+  ShieldCheck,
+  History,
+  CheckCircle2,
+  User,
+  Lock,
+  RotateCcw,
+  Upload,
+} from 'lucide-react';
+import { api, downloadProtectedFile } from '../services/api';
+import { formatINR } from '../utils/format';
+import { useLabel } from '../i18n/translations';
+import ConfirmModal from '../components/ConfirmModal';
+
+export default function SettingsBackups({ project, user, lang, onDataChanged, onUserUpdated }) {
+  const L = useLabel(lang);
+  const [form, setForm] = useState({
+    project_name: project?.project_name || 'My Dream Home – Construction Management System',
+    project_name_ta: project?.project_name_ta || 'என் கனவு இல்லம் – கட்டுமான மேலாண்மை',
+    total_budget: project?.total_budget || 6500000,
+    status: project?.status || 'Started',
+    start_date: project?.start_date || '',
+    location: project?.location || '',
+    owner_name: project?.owner_name || '',
+    exclude_land_cost: project?.exclude_land_cost !== false && project?.exclude_land_cost !== 0,
+  });
+
+  const [profileForm, setProfileForm] = useState({
+    full_name: user?.full_name || '',
+    phone: user?.phone || '',
+    preferred_lang: user?.preferred_lang || 'bi',
+  });
+  const [pwdForm, setPwdForm] = useState({ current_password: '', new_password: '' });
+
+  const [backups, setBackups] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [savedBanner, setSavedBanner] = useState('');
+  const [errBanner, setErrBanner] = useState('');
+  const [restoreTarget, setRestoreTarget] = useState(null);
+
+  const loadBackupsAndLogs = useCallback(async () => {
+    const [bRes, lRes] = await Promise.all([api.getBackups(), api.getAuditLogs()]);
+    setBackups(bRes.backups || []);
+    setAuditLogs(lRes.logs || []);
+  }, []);
+
+  useEffect(() => {
+    loadBackupsAndLogs();
+  }, [loadBackupsAndLogs]);
+
+  const showMsg = (msg) => {
+    setErrBanner('');
+    setSavedBanner(msg);
+    setTimeout(() => setSavedBanner(''), 3500);
+  };
+
+  const handleSaveProfile = async (e) => {
+    e.preventDefault();
+    try {
+      const res = await api.updateProfile(profileForm);
+      onUserUpdated?.(res.user);
+      showMsg('Profile updated.');
+    } catch (err) {
+      setErrBanner(err.message);
+    }
+  };
+
+  const handleChangePwd = async (e) => {
+    e.preventDefault();
+    try {
+      await api.changePassword(pwdForm);
+      setPwdForm({ current_password: '', new_password: '' });
+      showMsg('Password updated successfully.');
+    } catch (err) {
+      setErrBanner(err.message);
+    }
+  };
+
+  const handleSaveSettings = async (e) => {
+    e.preventDefault();
+    try {
+      await api.updateProject({
+        ...form,
+        total_budget: Number(form.total_budget),
+      });
+      showMsg('Project configuration saved.');
+      await onDataChanged?.();
+      await loadBackupsAndLogs();
+    } catch (err) {
+      setErrBanner(err.message);
+    }
+  };
+
+  const handleCreateBackup = async () => {
+    await api.createBackup('Manual cloud snapshot');
+    showMsg('Cloud database snapshot created.');
+    await loadBackupsAndLogs();
+  };
+
+  const handleRestoreFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const snapshot = JSON.parse(text);
+      setRestoreTarget({ snapshot, label: file.name });
+    } catch {
+      setErrBanner('Invalid JSON backup file.');
+    }
+    e.target.value = '';
+  };
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h1 className="text-2xl font-bold tracking-tight text-[#1D1D1F]">
+          {L('Profile, Settings, Backups & Restore', 'சுயவிவரம், அமைப்புகள் & தரவு காப்பு')}
+        </h1>
+        <p className="text-sm text-[#6E6E73]">
+          {L(
+            'Manage your account, ₹65,00,000 construction budget settings, cloud backups, and one-click restore.',
+            'உங்கள் கணக்கு, ₹65,00,000 பட்ஜெட் அமைப்புகள் மற்றும் தரவு மீட்டெடுப்பை நிர்வகிக்கவும்.'
+          )}
+        </p>
+      </div>
+
+      {savedBanner && (
+        <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs font-medium text-emerald-800">
+          <CheckCircle2 className="h-4 w-4" />
+          <span>{savedBanner}</span>
+        </div>
+      )}
+      {errBanner && (
+        <div className="rounded-xl bg-red-50 border border-red-200 px-4 py-2.5 text-xs font-medium text-red-700">
+          {errBanner}
+        </div>
+      )}
+
+      {/* User Profile & Password */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <form onSubmit={handleSaveProfile} className="apple-card p-6 space-y-4">
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <User className="h-4.5 w-4.5 text-[#0071E3]" /> User Profile ({user?.role})
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[#6E6E73] mb-1">Full Name</label>
+              <input
+                type="text"
+                required
+                value={profileForm.full_name}
+                onChange={(e) => setProfileForm({ ...profileForm, full_name: e.target.value })}
+                className="apple-input"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#6E6E73] mb-1">Email</label>
+              <input type="email" disabled value={user?.email || ''} className="apple-input bg-[#F5F5F7]" />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#6E6E73] mb-1">Phone</label>
+              <input
+                type="text"
+                value={profileForm.phone}
+                onChange={(e) => setProfileForm({ ...profileForm, phone: e.target.value })}
+                className="apple-input"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#6E6E73] mb-1">Default Language</label>
+              <select
+                value={profileForm.preferred_lang}
+                onChange={(e) => setProfileForm({ ...profileForm, preferred_lang: e.target.value })}
+                className="apple-input"
+              >
+                <option value="bi">Bilingual (EN + தமிழ்)</option>
+                <option value="en">English</option>
+                <option value="ta">தமிழ்</option>
+              </select>
+            </div>
+          </div>
+          <button type="submit" className="rounded-xl bg-[#0071E3] px-4 py-2 text-xs font-medium text-white">
+            Update Profile
+          </button>
+        </form>
+
+        <form onSubmit={handleChangePwd} className="apple-card p-6 space-y-4">
+          <h2 className="text-base font-semibold flex items-center gap-2">
+            <Lock className="h-4.5 w-4.5 text-[#0071E3]" /> Change Password
+          </h2>
+          <div>
+            <label className="block text-xs font-medium text-[#6E6E73] mb-1">Current Password</label>
+            <input
+              type="password"
+              required
+              value={pwdForm.current_password}
+              onChange={(e) => setPwdForm({ ...pwdForm, current_password: e.target.value })}
+              className="apple-input"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-medium text-[#6E6E73] mb-1">New Password (min 8 chars)</label>
+            <input
+              type="password"
+              required
+              minLength={8}
+              value={pwdForm.new_password}
+              onChange={(e) => setPwdForm({ ...pwdForm, new_password: e.target.value })}
+              className="apple-input"
+            />
+          </div>
+          <button type="submit" className="rounded-xl bg-[#1D1D1F] px-4 py-2 text-xs font-medium text-white">
+            Update Password
+          </button>
+        </form>
+      </div>
+
+      {/* Project Configuration & Backups */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <form onSubmit={handleSaveSettings} className="apple-card p-6 space-y-4">
+          <h2 className="text-base font-semibold">{L('Project Configuration', 'திட்ட விவரங்கள்')}</h2>
+          <div>
+            <label className="block text-xs font-medium text-[#6E6E73] mb-1">Project Name</label>
+            <input
+              type="text"
+              value={form.project_name}
+              onChange={(e) => setForm({ ...form, project_name: e.target.value })}
+              className="apple-input"
+            />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-[#6E6E73] mb-1">Construction Budget (INR)</label>
+              <input
+                type="number"
+                min="1"
+                step="1000"
+                value={form.total_budget}
+                onChange={(e) => setForm({ ...form, total_budget: e.target.value })}
+                className="apple-input tabular-nums font-semibold"
+              />
+              <span className="text-[11px] text-[#86868B]">{formatINR(form.total_budget)}</span>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-[#6E6E73] mb-1">Status</label>
+              <select value={form.status} onChange={(e) => setForm({ ...form, status: e.target.value })} className="apple-input">
+                <option value="Started">Started</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Paused">Paused</option>
+                <option value="Completed">Completed</option>
+              </select>
+            </div>
+          </div>
+          <label className="flex items-center gap-2 text-xs text-[#424245] cursor-pointer">
+            <input
+              type="checkbox"
+              checked={form.exclude_land_cost}
+              onChange={(e) => setForm({ ...form, exclude_land_cost: e.target.checked })}
+            />
+            Exclude Land Purchase & Registration cost from ₹65,00,000 construction budget
+          </label>
+          <button type="submit" className="inline-flex items-center gap-2 rounded-xl bg-[#0071E3] px-5 py-2 text-xs font-medium text-white">
+            <Save className="h-4 w-4" /> Save Settings
+          </button>
+        </form>
+
+        {/* Backups & Restore */}
+        <div className="apple-card p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-semibold flex items-center gap-2">
+              <Database className="h-4.5 w-4.5 text-[#0071E3]" /> Backups & Restore
+            </h2>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => downloadProtectedFile('/backups/export/json', 'dream_home_full_backup.json')}
+                className="inline-flex items-center gap-1 rounded-xl border border-[#D2D2D7] px-3 py-1.5 text-xs font-medium"
+              >
+                <Download className="h-3.5 w-3.5" /> Export JSON
+              </button>
+              <label className="inline-flex items-center gap-1 rounded-xl border border-[#D2D2D7] px-3 py-1.5 text-xs font-medium cursor-pointer hover:bg-[#F5F5F7]">
+                <Upload className="h-3.5 w-3.5" /> Restore JSON
+                <input type="file" accept="application/json" className="hidden" onChange={handleRestoreFile} />
+              </label>
+              <button
+                type="button"
+                onClick={handleCreateBackup}
+                className="inline-flex items-center gap-1 rounded-xl bg-[#1D1D1F] px-3 py-1.5 text-xs font-medium text-white"
+              >
+                <ShieldCheck className="h-3.5 w-3.5" /> Snapshot Now
+              </button>
+            </div>
+          </div>
+
+          <div className="divide-y divide-[#F2F2F7] max-h-60 overflow-y-auto">
+            {backups.map((b) => (
+              <div key={b.id} className="py-2.5 flex items-center justify-between gap-2 text-xs">
+                <div className="min-w-0">
+                  <p className="font-medium truncate">{b.filename}</p>
+                  <p className="text-[11px] text-[#86868B]">
+                    {b.created_at} • {(b.size_bytes / 1024).toFixed(1)} KB • {b.backup_type}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => downloadProtectedFile(`/backups/${b.id}/download`, b.filename)}
+                    className="rounded-lg bg-blue-50 px-2.5 py-1 font-medium text-[#0071E3]"
+                  >
+                    Download
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRestoreTarget({ backup_id: b.id, label: b.filename })}
+                    className="inline-flex items-center gap-1 rounded-lg bg-amber-50 px-2.5 py-1 font-medium text-amber-800"
+                  >
+                    <RotateCcw className="h-3 w-3" /> Restore
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+
+      {/* Audit Logs */}
+      <div className="apple-card p-6">
+        <div className="flex items-center gap-2 mb-4">
+          <History className="h-4.5 w-4.5 text-[#6E6E73]" />
+          <h2 className="text-base font-semibold">Audit History</h2>
+        </div>
+        <div className="divide-y divide-[#F2F2F7] max-h-72 overflow-y-auto text-xs">
+          {auditLogs.map((log) => (
+            <div key={log.id} className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+              <div className="flex items-center gap-2">
+                <span className="rounded-md bg-blue-50 px-1.5 py-0.5 text-[10px] font-bold text-[#0071E3]">
+                  {log.action}
+                </span>
+                <span>{log.summary}</span>
+              </div>
+              <span className="text-[11px] text-[#86868B] tabular-nums">{log.created_at}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <ConfirmModal
+        open={Boolean(restoreTarget)}
+        title="Restore Database Snapshot?"
+        message={
+          restoreTarget
+            ? `Restore data from "${restoreTarget.label}"? A safety backup of your current data will be saved automatically before restoring.`
+            : ''
+        }
+        confirmLabel="Restore Snapshot"
+        onConfirm={async () => {
+          await api.restoreBackup(
+            restoreTarget.backup_id
+              ? { backup_id: restoreTarget.backup_id }
+              : { snapshot: restoreTarget.snapshot }
+          );
+          setRestoreTarget(null);
+          showMsg('Database restored successfully.');
+          await onDataChanged?.();
+          await loadBackupsAndLogs();
+        }}
+        onCancel={() => setRestoreTarget(null)}
+      />
+    </div>
+  );
+}

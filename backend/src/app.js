@@ -1,0 +1,121 @@
+import express from 'express';
+import cors from 'cors';
+import helmet from 'helmet';
+import rateLimit from 'express-rate-limit';
+import cookieParser from 'cookie-parser';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  createDatabase,
+  DEFAULT_BILLS_DIR,
+  DEFAULT_DB_PATH,
+} from './db/database.js';
+import { requireAuth } from './middleware/auth.js';
+import { createAuthRouter } from './routes/auth.js';
+import { createProjectRouter } from './routes/project.js';
+import { createCategoriesRouter } from './routes/categories.js';
+import { createSuppliersRouter } from './routes/suppliers.js';
+import { createExpensesRouter } from './routes/expenses.js';
+import { createPaymentsRouter } from './routes/payments.js';
+import { createLabourRouter } from './routes/labour.js';
+import { createInventoryRouter } from './routes/inventory.js';
+import { createBillsRouter } from './routes/bills.js';
+import { createAnalyticsRouter } from './routes/analytics.js';
+import { createReportsRouter } from './routes/reports.js';
+import { createBackupsRouter } from './routes/backups.js';
+
+export async function createApp({
+  databaseUrl = process.env.DATABASE_URL,
+  sqlitePath = DEFAULT_DB_PATH,
+  billsDir = DEFAULT_BILLS_DIR,
+  db: providedDb = null,
+} = {}) {
+  const db = providedDb || (await createDatabase({ databaseUrl, sqlitePath }));
+
+  const app = express();
+  app.set('trust proxy', 1); // Required behind Render.com reverse proxy for rate limiting & secure cookies
+
+  app.use(
+    helmet({
+      contentSecurityPolicy: false,
+      crossOriginResourcePolicy: { policy: 'cross-origin' },
+    })
+  );
+
+  const allowedOrigins = (process.env.CORS_ORIGINS || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  app.use(
+    cors({
+      origin: allowedOrigins.length ? allowedOrigins : true,
+      credentials: true,
+    })
+  );
+  app.use(cookieParser());
+  app.use(express.json({ limit: '15mb' }));
+
+  const authLimiter = rateLimit({
+    windowMs: 15 * 60 * 1000,
+    max: process.env.NODE_ENV === 'test' ? 1000 : 30,
+    standardHeaders: true,
+    legacyHeaders: false,
+    message: { error: 'Too many authentication attempts. Please wait 15 minutes and try again.' },
+  });
+
+  const apiLimiter = rateLimit({
+    windowMs: 1 * 60 * 1000,
+    max: process.env.NODE_ENV === 'test' ? 5000 : 240,
+    standardHeaders: true,
+    legacyHeaders: false,
+  });
+
+  // Public health check for Render.com monitoring
+  app.get('/api/health', async (_req, res) => {
+    try {
+      await db.get('SELECT 1 AS ok');
+      res.json({
+        status: 'ok',
+        service: 'My Dream Home – Construction Management System',
+        database: db.isPostgres ? 'postgresql' : 'sqlite',
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      res.status(503).json({ status: 'error', error: err.message });
+    }
+  });
+
+  // Authentication routes (rate-limited)
+  app.use('/api/auth', authLimiter, createAuthRouter(db));
+
+  // All financial & operational routes require authenticated session
+  const authGuard = requireAuth(db);
+  app.use('/api', apiLimiter);
+  app.use('/api/project', authGuard, createProjectRouter(db));
+  app.use('/api/categories', authGuard, createCategoriesRouter(db));
+  app.use('/api/suppliers', authGuard, createSuppliersRouter(db));
+  app.use('/api/expenses', authGuard, createExpensesRouter(db));
+  app.use('/api/payments', authGuard, createPaymentsRouter(db));
+  app.use('/api/labour', authGuard, createLabourRouter(db));
+  app.use('/api/inventory', authGuard, createInventoryRouter(db));
+  app.use('/api/bills', authGuard, createBillsRouter(db, billsDir));
+  app.use('/api', authGuard, createAnalyticsRouter(db));
+  app.use('/api/reports', authGuard, createReportsRouter(db));
+  app.use('/api/backups', authGuard, createBackupsRouter(db));
+
+  // Serve built frontend in production
+  const frontendDist = path.resolve(path.dirname(DEFAULT_DB_PATH), '..', '..', 'frontend', 'dist');
+  if (fs.existsSync(frontendDist)) {
+    app.use(express.static(frontendDist));
+    app.get(/^(?!\/api).*/, (_req, res) => {
+      res.sendFile(path.join(frontendDist, 'index.html'));
+    });
+  }
+
+  app.use((err, _req, res, _next) => {
+    res.status(err.status || 400).json({ error: err.message || 'Unexpected server error' });
+  });
+
+  return { app, db };
+}
