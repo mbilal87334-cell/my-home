@@ -25,19 +25,75 @@ import SettingsBackups from './pages/SettingsBackups';
 import { api, getActiveProjectId, setActiveProjectId, setAuthToken } from './services/api';
 import { currentMonthISO } from './utils/format';
 
-function detectInitialPortal() {
+const ADMIN_TABS = new Set([
+  'projects',
+  'overview',
+  'users',
+  'dashboard',
+  'floors',
+  'expenses',
+  'bills',
+  'inventory',
+  'labour',
+  'suppliers',
+  'budget',
+  'payments',
+  'analytics',
+  'advisor',
+  'updates',
+  'reports',
+  'settings',
+]);
+
+const OWNER_TABS = new Set([
+  'home',
+  'progress',
+  'gallery',
+  'payments',
+  'updates',
+  'reports',
+  'profile',
+]);
+
+function parseRoute(pathname = '/') {
   try {
-    return window.location.pathname.startsWith('/owner') ? 'owner' : 'admin';
+    const parts = String(pathname || '/').replace(/\/+$/, '').split('/').filter(Boolean);
+    if (parts[0] === 'owner') {
+      const tab = OWNER_TABS.has(parts[1]) ? parts[1] : 'home';
+      return { portal: 'owner', adminTab: 'dashboard', ownerTab: tab };
+    }
+    if (parts[0] === 'admin') {
+      const tab = ADMIN_TABS.has(parts[1]) ? parts[1] : 'dashboard';
+      return { portal: 'admin', adminTab: tab, ownerTab: 'home' };
+    }
   } catch {
-    return 'admin';
+    // ignore URL parsing errors
   }
+  return { portal: 'admin', adminTab: 'dashboard', ownerTab: 'home' };
 }
 
-function syncPortalUrl(targetPortal) {
+function buildRoutePath(portal, tab) {
+  if (portal === 'owner') {
+    const clean = OWNER_TABS.has(tab) ? tab : 'home';
+    return `/owner/${clean}`;
+  }
+  const clean = ADMIN_TABS.has(tab) ? tab : 'dashboard';
+  return `/admin/${clean}`;
+}
+
+function writeHistory(method, portal, tab, projectId) {
   try {
-    const desired = targetPortal === 'owner' ? '/owner' : '/admin';
-    if (!window.location.pathname.startsWith(desired)) {
-      window.history.replaceState({}, '', desired);
+    const desired = buildRoutePath(portal, tab);
+    const state = { portal, tab, projectId: projectId || null };
+    if (method === 'push') {
+      if (window.location.pathname !== desired || Number(window.history.state?.projectId) !== Number(projectId)) {
+        window.history.pushState(state, '', desired);
+      }
+    } else if (
+      window.location.pathname !== desired ||
+      !window.history.state?.tab
+    ) {
+      window.history.replaceState(state, '', desired);
     }
   } catch {
     // ignore history errors
@@ -45,15 +101,16 @@ function syncPortalUrl(targetPortal) {
 }
 
 export default function App() {
+  const [initialRoute] = useState(() => parseRoute(typeof window !== 'undefined' ? window.location.pathname : '/'));
   const [authReady, setAuthReady] = useState(false);
   const [hasUsers, setHasUsers] = useState(true);
   const [user, setUser] = useState(null);
-  const [portalHint, setPortalHint] = useState(() => detectInitialPortal());
+  const [portalHint, setPortalHint] = useState(initialRoute.portal);
 
   const [activeProjectId, setActiveProjectIdState] = useState(() => getActiveProjectId());
   const [projects, setProjects] = useState([]);
-  const [activeTab, setActiveTab] = useState('dashboard');
-  const [ownerTab, setOwnerTab] = useState('home');
+  const [activeTab, setActiveTab] = useState(initialRoute.adminTab);
+  const [ownerTab, setOwnerTab] = useState(initialRoute.ownerTab);
   const [unreadCount, setUnreadCount] = useState(0);
 
   const [lang, setLang] = useState('bi');
@@ -93,11 +150,83 @@ export default function App() {
   const isOwnerRole = user?.role === 'HOUSE_OWNER' || user?.role === 'viewer';
   const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'admin';
 
-  // Enforce strict URL portal separation (/admin vs /owner) based on authenticated backend role
+  // Enforce strict URL portal separation (/admin/<tab> vs /owner/<tab>) while preserving current tab on refresh
   useEffect(() => {
     if (!user) return;
-    syncPortalUrl(isOwnerRole ? 'owner' : 'admin');
-  }, [user, isOwnerRole]);
+    if (isOwnerRole) {
+      writeHistory('replace', 'owner', ownerTab, activeProjectId);
+    } else {
+      const cleanTab = activeTab === 'users' && !isSuperAdmin ? 'dashboard' : activeTab;
+      if (cleanTab !== activeTab) setActiveTab(cleanTab);
+      writeHistory('replace', 'admin', cleanTab, activeProjectId);
+    }
+  }, [user, isOwnerRole, isSuperAdmin]);
+
+  const navigateAdminTab = useCallback(
+    (nextTab, { replace = false, projectIdOverride = null } = {}) => {
+      const cleanTab =
+        ADMIN_TABS.has(nextTab) && (nextTab !== 'users' || isSuperAdmin) ? nextTab : 'dashboard';
+      if (cleanTab !== 'expenses') setFloorFilterForExpenses('');
+      setActiveTab(cleanTab);
+      writeHistory(replace ? 'replace' : 'push', 'admin', cleanTab, projectIdOverride ?? activeProjectId);
+    },
+    [isSuperAdmin, activeProjectId]
+  );
+
+  const navigateOwnerTab = useCallback(
+    (nextTab, { replace = false, projectIdOverride = null } = {}) => {
+      const cleanTab = OWNER_TABS.has(nextTab) ? nextTab : 'home';
+      setOwnerTab(cleanTab);
+      writeHistory(replace ? 'replace' : 'push', 'owner', cleanTab, projectIdOverride ?? activeProjectId);
+    },
+    [activeProjectId]
+  );
+
+  // Support browser / mobile Back & Forward buttons across tabs & projects without exiting the app
+  useEffect(() => {
+    const onPopState = (event) => {
+      const st = event.state;
+      const parsed = parseRoute(window.location.pathname);
+      const nextProjectId = Number(st?.projectId);
+      if (
+        Number.isInteger(nextProjectId) &&
+        nextProjectId > 0 &&
+        nextProjectId !== Number(getActiveProjectId())
+      ) {
+        setActiveProjectId(nextProjectId);
+        setActiveProjectIdState(nextProjectId);
+        setDashboard(null);
+        setAnalytics(null);
+      }
+      setFloorFilterForExpenses('');
+      setOpenAddExpenseSignal(false);
+
+      if (user) {
+        if (isOwnerRole) {
+          const targetOwnerTab =
+            st?.portal === 'owner' && OWNER_TABS.has(st?.tab) ? st.tab : parsed.ownerTab;
+          setOwnerTab(targetOwnerTab);
+          if (parsed.portal !== 'owner') {
+            writeHistory('replace', 'owner', targetOwnerTab, getActiveProjectId());
+          }
+        } else {
+          let targetAdminTab =
+            st?.portal === 'admin' && ADMIN_TABS.has(st?.tab) ? st.tab : parsed.adminTab;
+          if (targetAdminTab === 'users' && !isSuperAdmin) targetAdminTab = 'dashboard';
+          setActiveTab(targetAdminTab);
+          if (parsed.portal !== 'admin') {
+            writeHistory('replace', 'admin', targetAdminTab, getActiveProjectId());
+          }
+        }
+      } else {
+        setPortalHint(parsed.portal);
+        setActiveTab(parsed.adminTab);
+        setOwnerTab(parsed.ownerTab);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [user, isOwnerRole, isSuperAdmin]);
 
   const loadPortfolio = useCallback(async () => {
     if (!user) return [];
@@ -182,8 +311,12 @@ export default function App() {
     setDashboard(null);
     setAnalytics(null);
     if (openDashboard) {
-      if (isOwnerRole) setOwnerTab('home');
-      else setActiveTab('dashboard');
+      if (isOwnerRole) navigateOwnerTab('home', { projectIdOverride: cleanId });
+      else navigateAdminTab('dashboard', { projectIdOverride: cleanId });
+    } else {
+      const currentPortal = isOwnerRole ? 'owner' : 'admin';
+      const currentTab = isOwnerRole ? ownerTab : activeTab;
+      writeHistory('push', currentPortal, currentTab, cleanId);
     }
   };
 
@@ -215,13 +348,15 @@ export default function App() {
         initialPortal={portalHint}
         onSelectPortal={(next) => {
           setPortalHint(next);
-          syncPortalUrl(next);
+          writeHistory('replace', next, next === 'owner' ? ownerTab : activeTab, activeProjectId);
         }}
         onAuthenticated={(u) => {
           setUser(u);
           setHasUsers(true);
           if (u?.preferred_lang) setLang(u.preferred_lang);
-          syncPortalUrl(u?.role === 'HOUSE_OWNER' ? 'owner' : 'admin');
+          const role = u?.role;
+          const nextPortal = role === 'HOUSE_OWNER' || role === 'viewer' ? 'owner' : 'admin';
+          writeHistory('replace', nextPortal, nextPortal === 'owner' ? ownerTab : activeTab, activeProjectId);
         }}
       />
     );
@@ -235,7 +370,7 @@ export default function App() {
     return (
       <OwnerLayout
         activeTab={ownerTab}
-        onTabChange={setOwnerTab}
+        onTabChange={navigateOwnerTab}
         lang={lang}
         onLangChange={setLang}
         project={activeProjectObj}
@@ -262,7 +397,7 @@ export default function App() {
           <OwnerPortal
             key={`owner-${activeProjectId}`}
             activeTab={ownerTab}
-            onNavigate={setOwnerTab}
+            onNavigate={navigateOwnerTab}
             dashboard={dashboard}
             analytics={analytics}
             user={user}
@@ -277,7 +412,7 @@ export default function App() {
 
   // PORTAL A: ADMIN PORTAL (/admin)
   const handleQuickAddExpense = () => {
-    setActiveTab('expenses');
+    navigateAdminTab('expenses');
     setOpenAddExpenseSignal(true);
   };
 
@@ -286,17 +421,14 @@ export default function App() {
   return (
     <Layout
       activeTab={activeTab}
-      onTabChange={(tab) => {
-        if (tab !== 'expenses') setFloorFilterForExpenses('');
-        setActiveTab(tab);
-      }}
+      onTabChange={navigateAdminTab}
       lang={lang}
       onLangChange={setLang}
       project={activeProjectObj}
       projects={projects}
       unreadCount={unreadCount}
       onSelectProject={handleSelectProject}
-      onAddNewHouse={isSuperAdmin ? () => setQuickProjectModalOpen(true) : () => setActiveTab('projects')}
+      onAddNewHouse={isSuperAdmin ? () => setQuickProjectModalOpen(true) : () => navigateAdminTab('projects')}
       user={user}
       onLogout={handleLogout}
       onQuickAddExpense={handleQuickAddExpense}
@@ -321,7 +453,7 @@ export default function App() {
           isSuperAdmin={isSuperAdmin}
           lang={lang}
           onSelectProject={handleSelectProject}
-          onOpenOverview={() => setActiveTab('overview')}
+          onOpenOverview={() => navigateAdminTab('overview')}
           onProjectsChanged={async (changedId) => {
             if (changedId && Number(changedId) === Number(activeProjectId)) {
               await refreshCore();
@@ -336,7 +468,7 @@ export default function App() {
         <Overview
           lang={lang}
           onSelectProject={handleSelectProject}
-          onManageProjects={() => setActiveTab('projects')}
+          onManageProjects={() => navigateAdminTab('projects')}
         />
       )}
 
@@ -355,7 +487,7 @@ export default function App() {
           dashboard={dashboard}
           analytics={analytics}
           lang={lang}
-          onNavigate={setActiveTab}
+          onNavigate={navigateAdminTab}
           onAddExpense={handleQuickAddExpense}
           onRefresh={refreshCore}
           selectedMonth={selectedMonth}
@@ -370,7 +502,7 @@ export default function App() {
           lang={lang}
           onSelectFloorExpenses={(fid) => {
             setFloorFilterForExpenses(String(fid));
-            setActiveTab('expenses');
+            navigateAdminTab('expenses');
           }}
         />
       )}
