@@ -311,11 +311,25 @@ test('Dual Portals & 3-Role RBAC: Super Admin, Project Admin, House Owner isolat
     assert.equal((await req(ctx.baseUrl, '/api/reports/export/excel?type=complete', { token: obToken, projectId: h3Id })).status, 403);
     assert.equal((await req(ctx.baseUrl, '/api/users', { token: obToken })).status, 403);
 
+    // Portal-enforced login separation: Owner cannot sign in on Admin login & Admin cannot sign in on Owner login
+    const ownerAtAdminLogin = await req(ctx.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'ownera@erp.test', password: 'Password123!', portal: 'admin' },
+    });
+    assert.equal(ownerAtAdminLogin.status, 403);
+
+    const adminAtOwnerLogin = await req(ctx.baseUrl, '/api/auth/login', {
+      method: 'POST',
+      body: { email: 'super@erp.test', password: 'Password123!', portal: 'owner' },
+    });
+    assert.equal(adminAtOwnerLogin.status, 403);
+
     // Owner A (assigned House 1 & 2) must NEVER receive House 03's notifications
     const oaLogin = await req(ctx.baseUrl, '/api/auth/login', {
       method: 'POST',
-      body: { email: 'ownera@erp.test', password: 'Password123!' },
+      body: { email: 'ownera@erp.test', password: 'Password123!', portal: 'owner' },
     });
+    assert.equal(oaLogin.status, 200);
     const oaToken = oaLogin.data.token;
     const oaProjects = await req(ctx.baseUrl, '/api/projects', { token: oaToken });
     assert.equal(oaProjects.data.projects.length, 2); // House 1 & House 2

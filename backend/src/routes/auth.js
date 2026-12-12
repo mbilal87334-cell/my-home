@@ -87,6 +87,7 @@ export function createAuthRouter(db) {
     try {
       const cleanEmail = String(req.body.email || '').trim().toLowerCase();
       const password = String(req.body.password || '');
+      const portal = req.body.portal ? String(req.body.portal).trim().toLowerCase() : '';
 
       if (!cleanEmail || !password) {
         return res.status(400).json({ error: 'Email and password are required.' });
@@ -102,6 +103,18 @@ export function createAuthRouter(db) {
         return res.status(401).json({ error: 'Invalid email or password.' });
       }
 
+      const normalizedRole = normalizeRole(user.role);
+      if (portal === 'admin' && normalizedRole === 'HOUSE_OWNER') {
+        return res.status(403).json({
+          error: 'House Owner accounts must sign in using the User / House Owner Login (/owner).',
+        });
+      }
+      if (portal === 'owner' && (normalizedRole === 'SUPER_ADMIN' || normalizedRole === 'PROJECT_ADMIN')) {
+        return res.status(403).json({
+          error: 'Admin accounts must sign in using the Admin Login (/admin).',
+        });
+      }
+
       await db.run(`UPDATE users SET last_login_at = NOW() WHERE id = $1`, [user.id]);
 
       const safeUser = {
@@ -109,7 +122,7 @@ export function createAuthRouter(db) {
         full_name: user.full_name,
         email: user.email,
         phone: user.phone,
-        role: normalizeRole(user.role),
+        role: normalizedRole,
         preferred_lang: user.preferred_lang,
       };
 

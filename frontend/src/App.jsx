@@ -69,10 +69,12 @@ function parseRoute(pathname = '/') {
   } catch {
     // ignore URL parsing errors
   }
-  return { portal: 'admin', adminTab: 'dashboard', ownerTab: 'home' };
+  return { portal: 'gateway', adminTab: 'dashboard', ownerTab: 'home' };
 }
 
 function buildRoutePath(portal, tab) {
+  if (portal === 'gateway') return '/';
+  if (tab === 'login') return portal === 'owner' ? '/owner/login' : '/admin/login';
   if (portal === 'owner') {
     const clean = OWNER_TABS.has(tab) ? tab : 'home';
     return `/owner/${clean}`;
@@ -321,15 +323,18 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    const targetPortal = isOwnerRole ? 'owner' : 'admin';
     try {
       await api.logout();
     } finally {
+      setPortalHint(targetPortal);
       setAuthToken(null);
       setUser(null);
       setHasUsers(true);
       setDashboard(null);
       setProjects([]);
       setUnreadCount(0);
+      writeHistory('replace', targetPortal, 'login', null);
     }
   };
 
@@ -348,7 +353,11 @@ export default function App() {
         initialPortal={portalHint}
         onSelectPortal={(next) => {
           setPortalHint(next);
-          writeHistory('replace', next, next === 'owner' ? ownerTab : activeTab, activeProjectId);
+          if (next === 'gateway') {
+            writeHistory('push', 'gateway', 'gateway', null);
+          } else {
+            writeHistory('push', next, 'login', null);
+          }
         }}
         onAuthenticated={(u) => {
           setUser(u);

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { UserPlus, Shield, Users, Home, Edit3, UserX, CheckCircle2, KeyRound } from 'lucide-react';
+import { UserPlus, Shield, Users, Home, Edit3, UserX, CheckCircle2, KeyRound, Copy } from 'lucide-react';
 import { api } from '../../services/api';
 import { useLabel } from '../../i18n/translations';
 import { PageHeader, SectionCard, StatTile, StatusBadge, Button, FormField, Modal, EmptyState } from '../../components/ui';
@@ -161,6 +161,52 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
           <span>{banner}</span>
         </div>
       )}
+
+      {/* Dedicated Separated Portal Login URLs */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+        <div className="erp-card p-3.5 flex items-center justify-between gap-2 bg-blue-50/40 border border-blue-200/70">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-[#0071E3]">
+              House Owner Login URL (Share with Client)
+            </p>
+            <p className="text-xs font-mono text-[#1D1D1F] truncate">
+              {typeof window !== 'undefined' ? `${window.location.origin}/owner/login` : '/owner/login'}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              const url = `${window.location.origin}/owner/login`;
+              navigator.clipboard?.writeText(url);
+              setBanner(`Copied House Owner Login URL: ${url}`);
+            }}
+          >
+            <Copy className="h-3.5 w-3.5" /> Copy
+          </Button>
+        </div>
+        <div className="erp-card p-3.5 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-wide text-[#6E6E73]">
+              Admin / Builder Login URL (Staff Only)
+            </p>
+            <p className="text-xs font-mono text-[#1D1D1F] truncate">
+              {typeof window !== 'undefined' ? `${window.location.origin}/admin/login` : '/admin/login'}
+            </p>
+          </div>
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              const url = `${window.location.origin}/admin/login`;
+              navigator.clipboard?.writeText(url);
+              setBanner(`Copied Admin Login URL: ${url}`);
+            }}
+          >
+            <Copy className="h-3.5 w-3.5" /> Copy
+          </Button>
+        </div>
+      </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <StatTile label="House Owners (/owner)" value={ownerCount} tone="blue" />
