@@ -194,12 +194,26 @@ export async function createDatabase({
         : { rejectUnauthorized: false };
     const pool = new Pool({ connectionString: cleanUrl, ssl });
     db = createPgWrapper(pool);
-    const sql = fs.readFileSync(PG_MIGRATION_PATH, 'utf8');
-    await db.exec(sql);
-    await db.run(
-      `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version TEXT PRIMARY KEY,
+        applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+    `);
+    const mig001Done = await db.get(
+      `SELECT version FROM schema_migrations WHERE version = $1`,
       ['001_initial_postgresql']
     );
+    if (!mig001Done) {
+      const sql = fs.readFileSync(PG_MIGRATION_PATH, 'utf8');
+      await db.transaction(async (tx) => {
+        await tx.exec(sql);
+        await tx.run(
+          `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
+          ['001_initial_postgresql']
+        );
+      });
+    }
     const mig002Done = await db.get(
       `SELECT version FROM schema_migrations WHERE version = $1`,
       ['002_multi_project_postgresql']
@@ -239,12 +253,24 @@ export async function createDatabase({
       sqlite.exec('PRAGMA journal_mode = WAL;');
     }
     db = createSqliteWrapper(sqlite);
-    const sql = fs.readFileSync(SQLITE_MIGRATION_PATH, 'utf8');
-    await db.exec(sql);
-    await db.run(
-      `INSERT OR IGNORE INTO schema_migrations (version) VALUES ($1)`,
+    await db.exec(`
+      CREATE TABLE IF NOT EXISTS schema_migrations (
+        version TEXT PRIMARY KEY,
+        applied_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+      );
+    `);
+    const mig001Done = await db.get(
+      `SELECT version FROM schema_migrations WHERE version = $1`,
       ['001_initial_sqlite']
     );
+    if (!mig001Done) {
+      const sql = fs.readFileSync(SQLITE_MIGRATION_PATH, 'utf8');
+      await db.exec(sql);
+      await db.run(
+        `INSERT OR IGNORE INTO schema_migrations (version) VALUES ($1)`,
+        ['001_initial_sqlite']
+      );
+    }
     const mig002Done = await db.get(
       `SELECT version FROM schema_migrations WHERE version = $1`,
       ['002_multi_project_sqlite']

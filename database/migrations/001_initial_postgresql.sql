@@ -307,7 +307,7 @@ INSERT INTO floors (id, slug, name_en, name_ta, budget_allocation, sort_order, n
 (2, 'first_floor',  'First Floor',  'முதல் தளம்', 2000000.00, 2, 'First floor columns, slab, brickwork & finishing'),
 (3, 'second_floor', 'Second Floor', 'இரண்டாம் தளம்', 1500000.00, 3, 'Second floor structure, roof & parapet'),
 (4, 'common',       'Common Construction Expenses', 'பொது கட்டுமான செலவுகள்', 600000.00, 4, 'Borewell, sump, compound wall, EB, approvals, shared tools')
-ON CONFLICT (slug) DO NOTHING;
+ON CONFLICT (id) DO NOTHING;
 
 -- Reset floors sequence after explicit IDs
 SELECT setval(pg_get_serial_sequence('floors', 'id'), COALESCE((SELECT MAX(id) FROM floors), 1), true);
