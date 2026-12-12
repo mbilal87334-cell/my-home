@@ -18,7 +18,7 @@ async function createTempContext(existingDbPath = null) {
     : fs.mkdtempSync(path.join(os.tmpdir(), 'mdh-test-'));
   const sqlitePath = existingDbPath || path.join(tmpDir, 'test.db');
   const billsDir = path.join(tmpDir, 'bills');
-  const { app, db } = await createApp({ sqlitePath, billsDir });
+  const { app, db } = await createApp({ databaseUrl: '', sqlitePath, billsDir });
 
   return {
     tmpDir,

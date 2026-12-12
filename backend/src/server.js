@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './db/env.js';
 import { createApp } from './app.js';
 import { createFullSnapshot } from './db/database.js';
 

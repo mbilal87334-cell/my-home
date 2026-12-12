@@ -10,5 +10,9 @@
     "start": "npm --prefix backend start",
     "migrate": "npm --prefix backend run migrate",
     "test": "npm --prefix backend test"
+  },
+  "dependencies": {
+    "@neon/config": "^1.14.20",
+    "@neon/env": "^2.1.23"
   }
 }

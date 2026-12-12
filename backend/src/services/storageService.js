@@ -31,21 +31,27 @@ export function validateFileMagicBytes(buffer, mimeType) {
 }
 
 export function createStorageService({ billsDir } = {}) {
+  const accessKeyId = process.env.S3_ACCESS_KEY_ID || process.env.AWS_ACCESS_KEY_ID;
+  const secretAccessKey = process.env.S3_SECRET_ACCESS_KEY || process.env.AWS_SECRET_ACCESS_KEY;
+  const endpoint = process.env.S3_ENDPOINT || process.env.AWS_ENDPOINT_URL_S3 || undefined;
+  const region = process.env.S3_REGION || process.env.AWS_REGION || 'auto';
+  const bucket = process.env.S3_BUCKET || (process.env.AWS_ENDPOINT_URL_S3 ? 'uploads' : '');
+
   const provider =
     process.env.CLOUD_STORAGE_PROVIDER ||
-    (process.env.S3_BUCKET && process.env.S3_ACCESS_KEY_ID ? 's3' : '') ||
+    (bucket && accessKeyId ? 's3' : '') ||
     (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY ? 'cloudinary' : 'local');
 
   let s3Client = null;
   if (provider === 's3') {
     s3Client = new S3Client({
-      region: process.env.S3_REGION || 'auto',
-      endpoint: process.env.S3_ENDPOINT || undefined,
+      region,
+      endpoint,
       credentials: {
-        accessKeyId: process.env.S3_ACCESS_KEY_ID,
-        secretAccessKey: process.env.S3_SECRET_ACCESS_KEY,
+        accessKeyId,
+        secretAccessKey,
       },
-      forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true',
+      forcePathStyle: process.env.S3_FORCE_PATH_STYLE === 'true' || Boolean(process.env.AWS_ENDPOINT_URL_S3),
     });
   }
 
@@ -61,7 +67,6 @@ export function createStorageService({ billsDir } = {}) {
         .toString('hex')}${ext}`;
 
       if (provider === 's3') {
-        const bucket = process.env.S3_BUCKET;
         await s3Client.send(
           new PutObjectCommand({
             Bucket: bucket,
@@ -124,7 +129,7 @@ export function createStorageService({ billsDir } = {}) {
       if (bill.storage_provider === 's3') {
         const resp = await s3Client.send(
           new GetObjectCommand({
-            Bucket: process.env.S3_BUCKET,
+            Bucket: bucket,
             Key: bill.storage_key,
           })
         );
@@ -148,7 +153,7 @@ export function createStorageService({ billsDir } = {}) {
       try {
         if (bill.storage_provider === 's3' && s3Client) {
           await s3Client.send(
-            new DeleteObjectCommand({ Bucket: process.env.S3_BUCKET, Key: bill.storage_key })
+            new DeleteObjectCommand({ Bucket: bucket, Key: bill.storage_key })
           );
         } else if (bill.storage_provider === 'local') {
           const p = path.join(billsDir, bill.storage_key);

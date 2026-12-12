@@ -1,4 +1,4 @@
-import 'dotenv/config';
+import './env.js';
 import { createDatabase } from './database.js';
 
 async function main() {
