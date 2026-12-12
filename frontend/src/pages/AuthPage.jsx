@@ -54,7 +54,7 @@ export default function AuthPage({ hasUsers, onAuthenticated }) {
             My Dream Home
           </h1>
           <p className="text-xs text-[#6E6E73]">
-            Construction ERP Management System • ₹65,00,000 Budget (Land Excluded)
+            Multi-Home Construction ERP Management System
           </p>
         </div>
 

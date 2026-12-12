@@ -22,8 +22,8 @@ export default function Analytics({ analytics, lang }) {
         eyebrow={L('Financial Intelligence', 'நிதி நுண்ணறிவு')}
         title={L('Financial Analytics', 'நிதி பகுப்பாய்வு')}
         subtitle={L(
-          'Floor-wise comparison, monthly spending, 18 categories, material vs labour, and ₹65L remaining budget.',
-          'தளம் வாரியான ஒப்பீடு, மாதாந்திர செலவு, 18 வகைகள் மற்றும் ₹65 லட்சம் மீதமுள்ள பட்ஜெட்.'
+          `Floor-wise comparison, monthly spending, 18 categories, material vs labour, and ${formatINR(project.total_budget)} remaining budget.`,
+          'தளம் வாரியான ஒப்பீடு, மாதாந்திர செலவு, 18 வகைகள் மற்றும் மீதமுள்ள பட்ஜெட்.'
         )}
       />
 

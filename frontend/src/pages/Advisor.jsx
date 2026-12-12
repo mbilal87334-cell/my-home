@@ -90,7 +90,7 @@ export default function Advisor({ lang }) {
               {L('Budget Overrun Warnings', 'பட்ஜெட் மீறல் எச்சரிக்கைகள்')}
             </span>
           }
-          subtitle="Live checks against floor & ₹65L overall construction caps"
+          subtitle={`Live checks against floor & ${formatINR(actual_data_summary.total_budget)} overall construction caps`}
         >
           {budget_overrun_warnings.length === 0 ? (
             <div className="flex items-center gap-2 rounded-xl bg-emerald-50 border border-emerald-200 p-3.5 text-xs font-medium text-emerald-800">
@@ -98,7 +98,7 @@ export default function Advisor({ lang }) {
               <span>
                 {actual_data_summary.has_recorded_data
                   ? 'No budget overrun warnings triggered based on current recorded expenses.'
-                  : 'No expenses recorded yet — all ₹65,00,000 budget is intact.'}
+                  : `No expenses recorded yet — all ${formatINR(actual_data_summary.total_budget)} budget is intact.`}
               </span>
             </div>
           ) : (
@@ -141,7 +141,7 @@ export default function Advisor({ lang }) {
                         #{idx + 1} {L(c.name_en, c.name_ta)}
                       </span>
                       <div className="text-[11px] text-[#86868B]">
-                        {c.share_of_spent_pct}% of spent • {c.share_of_budget_pct}% of ₹65L budget
+                        {c.share_of_spent_pct}% of spent • {c.share_of_budget_pct}% of project budget
                       </div>
                     </div>
                     <div className="text-right font-bold tabular-nums text-[#1D1D1F]">

@@ -13,18 +13,22 @@ export function formatINRPlain(value, prefix = 'Rs. ') {
   return `${num < 0 ? '-' : ''}${prefix}${formatted}`;
 }
 
-export async function buildReportData(db, { type = 'complete', date = null, month = null, floor_id = null } = {}) {
-  const summary = await getDashboardSummary(db);
+export async function buildReportData(
+  db,
+  { projectId = 1, type = 'complete', date = null, month = null, floor_id = null } = {}
+) {
+  const pid = Number(projectId);
+  const summary = await getDashboardSummary(db, null, pid);
   const now = new Date();
   const todayStr = date || now.toISOString().slice(0, 10);
   const monthStr = month || todayStr.slice(0, 7);
 
   if (type === 'floor') {
     const floorFilter = floor_id ? Number(floor_id) : null;
-    const params = [];
+    const params = [pid];
     let floorCond = '';
     if (floorFilter) {
-      floorCond = ' AND e.floor_id = $1';
+      floorCond = ' AND e.floor_id = $2';
       params.push(floorFilter);
     }
     const expenses = await db.all(
@@ -33,7 +37,7 @@ export async function buildReportData(db, { type = 'complete', date = null, mont
        FROM expenses e
        JOIN expense_categories c ON c.id = e.category_id
        JOIN floors f ON f.id = e.floor_id
-       WHERE e.is_deleted = FALSE AND c.is_land_cost = FALSE${floorCond}
+       WHERE e.project_id = $1 AND e.is_deleted = FALSE AND c.is_land_cost = FALSE${floorCond}
        ORDER BY f.sort_order ASC, e.expense_date DESC`,
       params
     );
@@ -59,25 +63,25 @@ export async function buildReportData(db, { type = 'complete', date = null, mont
        FROM expenses e
        JOIN expense_categories c ON c.id = e.category_id
        JOIN floors f ON f.id = e.floor_id
-       WHERE e.is_deleted = FALSE AND e.expense_date = $1
+       WHERE e.project_id = $1 AND e.is_deleted = FALSE AND e.expense_date = $2
        ORDER BY e.id DESC`,
-      [todayStr]
+      [pid, todayStr]
     );
     const labourAtt = await db.all(
       `SELECT a.*, w.name AS worker_name, w.work_type, f.name_en AS floor_name_en
        FROM labour_attendance a
        JOIN labour_workers w ON w.id = a.worker_id
        JOIN floors f ON f.id = a.floor_id
-       WHERE a.is_deleted = FALSE AND a.work_date = $1`,
-      [todayStr]
+       WHERE a.project_id = $1 AND a.is_deleted = FALSE AND a.work_date = $2`,
+      [pid, todayStr]
     );
     const labourTx = await db.all(
       `SELECT t.*, w.name AS worker_name, w.work_type, f.name_en AS floor_name_en
        FROM labour_transactions t
        JOIN labour_workers w ON w.id = t.worker_id
        JOIN floors f ON f.id = t.floor_id
-       WHERE t.is_deleted = FALSE AND t.transaction_date = $1`,
-      [todayStr]
+       WHERE t.project_id = $1 AND t.is_deleted = FALSE AND t.transaction_date = $2`,
+      [pid, todayStr]
     );
 
     const expensesTotal = round2(rows.reduce((s, r) => s + Number(r.total_amount), 0));
@@ -113,9 +117,9 @@ export async function buildReportData(db, { type = 'complete', date = null, mont
        FROM expenses e
        JOIN expense_categories c ON c.id = e.category_id
        JOIN floors f ON f.id = e.floor_id
-       WHERE e.is_deleted = FALSE AND e.expense_date LIKE $1
+       WHERE e.project_id = $1 AND e.is_deleted = FALSE AND e.expense_date LIKE $2
        ORDER BY e.expense_date ASC, e.id ASC`,
-      [`${monthStr}%`]
+      [pid, `${monthStr}%`]
     );
     const catAgg = await db.all(
       `SELECT c.name_en, c.name_ta, COUNT(*) AS entries,
@@ -124,18 +128,18 @@ export async function buildReportData(db, { type = 'complete', date = null, mont
               COALESCE(SUM(e.pending_amount), 0) AS pending_amount
        FROM expenses e
        JOIN expense_categories c ON c.id = e.category_id
-       WHERE e.is_deleted = FALSE AND e.expense_date LIKE $1
+       WHERE e.project_id = $1 AND e.is_deleted = FALSE AND e.expense_date LIKE $2
        GROUP BY c.id, c.name_en, c.name_ta
        ORDER BY total_amount DESC`,
-      [`${monthStr}%`]
+      [pid, `${monthStr}%`]
     );
     const mAttRow = await db.get(
-      `SELECT COALESCE(SUM(earned_amount), 0) AS total FROM labour_attendance WHERE is_deleted = FALSE AND work_date LIKE $1`,
-      [`${monthStr}%`]
+      `SELECT COALESCE(SUM(earned_amount), 0) AS total FROM labour_attendance WHERE project_id = $1 AND is_deleted = FALSE AND work_date LIKE $2`,
+      [pid, `${monthStr}%`]
     );
     const mTxRow = await db.get(
-      `SELECT COALESCE(SUM(amount), 0) AS total FROM labour_transactions WHERE is_deleted = FALSE AND transaction_date LIKE $1`,
-      [`${monthStr}%`]
+      `SELECT COALESCE(SUM(amount), 0) AS total FROM labour_transactions WHERE project_id = $1 AND is_deleted = FALSE AND transaction_date LIKE $2`,
+      [pid, `${monthStr}%`]
     );
     const monthAtt = Number(mAttRow?.total || 0);
     const monthTx = Number(mTxRow?.total || 0);
@@ -166,7 +170,8 @@ export async function buildReportData(db, { type = 'complete', date = null, mont
 
   if (type === 'supplier') {
     const rawExpenses = await db.all(
-      `SELECT supplier_name, expense_date, total_amount, paid_amount, pending_amount FROM expenses WHERE is_deleted = FALSE`
+      `SELECT supplier_name, expense_date, total_amount, paid_amount, pending_amount FROM expenses WHERE project_id = $1 AND is_deleted = FALSE`,
+      [pid]
     );
     const map = new Map();
     for (const r of rawExpenses) {
@@ -209,15 +214,16 @@ export async function buildReportData(db, { type = 'complete', date = null, mont
   }
 
   if (type === 'labour') {
-    const workers = await getWorkerSummaries(db);
-    const transactions = await db.all(`
-      SELECT t.*, w.name AS worker_name, w.work_type, f.name_en AS floor_name_en
-      FROM labour_transactions t
-      JOIN labour_workers w ON w.id = t.worker_id
-      JOIN floors f ON f.id = t.floor_id
-      WHERE t.is_deleted = FALSE
-      ORDER BY t.transaction_date DESC, t.id DESC
-    `);
+    const workers = await getWorkerSummaries(db, pid);
+    const transactions = await db.all(
+      `SELECT t.*, w.name AS worker_name, w.work_type, f.name_en AS floor_name_en
+       FROM labour_transactions t
+       JOIN labour_workers w ON w.id = t.worker_id
+       JOIN floors f ON f.id = t.floor_id
+       WHERE t.project_id = $1 AND t.is_deleted = FALSE
+       ORDER BY t.transaction_date DESC, t.id DESC`,
+      [pid]
+    );
 
     return {
       report_type: 'labour',
@@ -238,16 +244,28 @@ export async function buildReportData(db, { type = 'complete', date = null, mont
     };
   }
 
-  const expenses = await db.all(`
-    SELECT e.*, c.name_en AS category_name_en, c.name_ta AS category_name_ta,
-           c.is_land_cost, f.name_en AS floor_name_en
-    FROM expenses e
-    JOIN expense_categories c ON c.id = e.category_id
-    JOIN floors f ON f.id = e.floor_id
-    WHERE e.is_deleted = FALSE
-    ORDER BY e.expense_date DESC, e.id DESC
-  `);
-  const workers = await getWorkerSummaries(db);
+  const expenses = await db.all(
+    `SELECT e.*, c.name_en AS category_name_en, c.name_ta AS category_name_ta,
+            c.is_land_cost, f.name_en AS floor_name_en
+     FROM expenses e
+     JOIN expense_categories c ON c.id = e.category_id
+     JOIN floors f ON f.id = e.floor_id
+     WHERE e.project_id = $1 AND e.is_deleted = FALSE
+     ORDER BY e.expense_date DESC, e.id DESC`,
+    [pid]
+  );
+  const workers = await getWorkerSummaries(db, pid);
+  const supMap = new Map();
+  for (const r of expenses) {
+    const dn = String(r.supplier_name || '').trim() || 'Unspecified Supplier';
+    const k = dn.toLowerCase();
+    if (!supMap.has(k)) supMap.set(k, { supplier_name: dn, bill_count: 0, total_amount: 0, paid_amount: 0, pending_amount: 0 });
+    const s = supMap.get(k);
+    s.bill_count += 1;
+    s.total_amount = round2(s.total_amount + Number(r.total_amount));
+    s.paid_amount = round2(s.paid_amount + Number(r.paid_amount));
+    s.pending_amount = round2(s.pending_amount + Number(r.pending_amount));
+  }
 
   return {
     report_type: 'complete',
@@ -256,6 +274,7 @@ export async function buildReportData(db, { type = 'complete', date = null, mont
     kpis: summary.kpis,
     floors: summary.floor_breakdown,
     expenses,
+    suppliers: Array.from(supMap.values()).sort((a, b) => b.total_amount - a.total_amount),
     workers,
     stages: summary.stages,
     project: summary.project,
@@ -277,7 +296,10 @@ export async function generateExcelReport(report) {
   summarySheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1D1D1F' } };
 
   summarySheet.addRow({ metric: 'Report Title', value: report.title });
+  summarySheet.addRow({ metric: 'Project Code', value: report.project.project_code || `MDH-${String(report.project.id).padStart(4, '0')}` });
   summarySheet.addRow({ metric: 'Project Name', value: report.project.project_name });
+  if (report.project.owner_name) summarySheet.addRow({ metric: 'Owner', value: `${report.project.owner_name}${report.project.owner_phone ? ` (${report.project.owner_phone})` : ''}` });
+  if (report.project.address || report.project.city) summarySheet.addRow({ metric: 'Site Location', value: [report.project.address, report.project.city].filter(Boolean).join(', ') });
   summarySheet.addRow({ metric: 'Construction Budget (Land Excluded)', value: report.project.total_budget });
   summarySheet.addRow({ metric: 'Generated At', value: new Date().toLocaleString('en-IN') });
 
@@ -405,12 +427,17 @@ export function generatePdfReportBuffer(report) {
     doc.on('error', reject);
 
     doc.fontSize(18).fillColor('#1D1D1F').text(report.title);
+    const metaParts = [
+      `${report.project.project_code || `PRJ-${report.project.id}`} • ${report.project.project_name}`,
+      report.project.owner_name ? `Owner: ${report.project.owner_name}` : '',
+      report.project.city || report.project.location ? `City: ${report.project.city || report.project.location}` : '',
+      `Budget${report.project.exclude_land_cost ? ' (Excl. Land)' : ''}: ${formatINRPlain(report.project.total_budget)}`,
+      new Date().toLocaleString('en-IN'),
+    ].filter(Boolean);
     doc
       .fontSize(9.5)
       .fillColor('#6E6E73')
-      .text(
-        `${report.project.project_name} | Budget (Excl. Land): ${formatINRPlain(report.project.total_budget)} | ${new Date().toLocaleString('en-IN')}`
-      );
+      .text(metaParts.join(' | '));
     doc.moveDown(0.7);
     doc.moveTo(40, doc.y).lineTo(555, doc.y).strokeColor('#D2D2D7').stroke();
     doc.moveDown(0.7);

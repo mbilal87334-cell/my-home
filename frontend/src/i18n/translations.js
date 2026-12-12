@@ -3,6 +3,8 @@ export const TRANSLATIONS = {
     appTitle: 'My Dream Home',
     appSubtitle: 'Construction Management • ₹65,00,000',
     nav: {
+      projects: 'My Construction Projects',
+      overview: 'All Projects Overview',
       dashboard: 'Dashboard',
       floors: 'Floor-wise Tracking',
       expenses: 'Expenses',
@@ -51,7 +53,9 @@ export const TRANSLATIONS = {
   ta: {
     appTitle: 'என் கனவு இல்லம்',
     appSubtitle: 'கட்டுமான மேலாண்மை • ₹65,00,000',
-    nav: {
+      nav: {
+      projects: 'என் கட்டுமான திட்டங்கள்',
+      overview: 'அனைத்து திட்டங்களின் சுருக்கம்',
       dashboard: 'முகப்பு',
       floors: 'தள வாரியான செலவு',
       expenses: 'செலவுகள்',

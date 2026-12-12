@@ -88,7 +88,8 @@ export default function Budget({ analytics, lang, onDataChanged }) {
   const catAllocSum = allocations
     .filter((a) => !a.is_land_cost)
     .reduce((s, a) => s + Number(a.allocated_amount || 0), 0);
-  const totalSpent = analytics?.kpis?.total_spent || 0;
+  const projectBudget = analytics?.summary?.project?.total_budget || 6500000;
+  const totalSpent = analytics?.kpis?.total_spent || analytics?.summary?.kpis?.total_amount_spent || 0;
 
   if (loading) return <div className="erp-card p-10 text-center text-sm text-[#86868B]">Loading budget planner...</div>;
 
@@ -96,15 +97,15 @@ export default function Budget({ analytics, lang, onDataChanged }) {
     <div className="space-y-6">
       <PageHeader
         eyebrow={L('Financial Planning', 'நிதி திட்டமிடல்')}
-        title={L('Budget Management (₹65,00,000 Construction)', 'பட்ஜெட் மேலாண்மை (₹65,00,000)')}
+        title={L(`Budget Management (${formatINR(projectBudget)} Construction)`, 'பட்ஜெட் மேலாண்மை')}
         subtitle={L(
-          'Allocate and monitor your ₹65,00,000 construction budget across floors and categories (Land cost excluded).',
-          'நிலத்தின் விலையைத் தவிர்த்து ₹65,00,000 கட்டுமான பட்ஜெட்டை தளங்கள் மற்றும் வகைகள் வாரியாக திட்டமிடவும்.'
+          `Allocate and monitor your ${formatINR(projectBudget)} construction budget across floors and categories (Land cost excluded).`,
+          'நிலத்தின் விலையைத் தவிர்த்து கட்டுமான பட்ஜெட்டை தளங்கள் மற்றும் வகைகள் வாரியாக திட்டமிடவும்.'
         )}
       />
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <StatTile label="Total Floor Allocations" value={formatINR(floorAllocSum)} tone={floorAllocSum === 6500000 ? 'green' : 'blue'} />
+        <StatTile label="Total Floor Allocations" value={formatINR(floorAllocSum)} tone={floorAllocSum === projectBudget ? 'green' : 'blue'} />
         <StatTile label="Category Targets Sum" value={formatINR(catAllocSum)} tone="blue" />
         <StatTile label="Actual Construction Spent" value={formatINR(totalSpent)} tone={totalSpent > 6500000 ? 'red' : 'default'} />
       </div>
@@ -131,10 +132,10 @@ export default function Budget({ analytics, lang, onDataChanged }) {
             {L('Floor-wise Budget Allocations', 'தள வாரியான பட்ஜெட் ஒதுக்கீடு')}
           </span>
         }
-        subtitle="Target split: Ground ₹24L • First ₹20L • Second ₹15L • Common ₹6L"
+        subtitle="Customize individual floor & common construction budget allocations"
         action={
           <span className="text-xs text-[#6E6E73] tabular-nums">
-            Allocated: <strong>{formatINR(floorAllocSum)}</strong> / ₹65,00,000
+            Allocated: <strong>{formatINR(floorAllocSum)}</strong> / {formatINR(projectBudget)}
           </span>
         }
       >

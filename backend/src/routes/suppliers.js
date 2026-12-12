@@ -4,12 +4,15 @@ import { round2, writeAuditLog } from '../db/database.js';
 export function createSuppliersRouter(db) {
   const router = Router();
 
-  router.get('/', async (_req, res) => {
+  router.get('/', async (req, res) => {
+    const pid = req.projectId;
     const suppliers = await db.all(
-      'SELECT * FROM suppliers WHERE is_archived = FALSE ORDER BY name ASC'
+      'SELECT * FROM suppliers WHERE project_id = $1 AND is_archived = FALSE ORDER BY name ASC',
+      [pid]
     );
     const expenses = await db.all(
-      'SELECT supplier_id, supplier_name, total_amount, paid_amount, pending_amount, expense_date FROM expenses WHERE is_deleted = FALSE'
+      'SELECT supplier_id, supplier_name, total_amount, paid_amount, pending_amount, expense_date FROM expenses WHERE project_id = $1 AND is_deleted = FALSE',
+      [pid]
     );
 
     const statsById = new Map();
@@ -46,21 +49,26 @@ export function createSuppliersRouter(db) {
   });
 
   router.post('/', async (req, res) => {
+    const pid = req.projectId;
     const { name, phone = '', email = '', address = '', gstin = '', category_focus = '', notes = '' } = req.body;
     const cleanName = String(name || '').trim();
     if (!cleanName) return res.status(400).json({ error: 'Supplier name is required.' });
 
-    const existing = await db.get('SELECT id FROM suppliers WHERE LOWER(TRIM(name)) = LOWER($1)', [cleanName]);
-    if (existing) return res.status(409).json({ error: `Supplier "${cleanName}" already exists.` });
+    const existing = await db.get(
+      'SELECT id FROM suppliers WHERE project_id = $1 AND is_archived = FALSE AND LOWER(TRIM(name)) = LOWER($2)',
+      [pid, cleanName]
+    );
+    if (existing) return res.status(409).json({ error: `Supplier "${cleanName}" already exists in this project.` });
 
     const ins = await db.run(
-      `INSERT INTO suppliers (name, phone, email, address, gstin, category_focus, notes)
-       VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id`,
-      [cleanName, String(phone).trim(), String(email).trim(), String(address).trim(), String(gstin).trim(), String(category_focus).trim(), String(notes).trim()]
+      `INSERT INTO suppliers (project_id, name, phone, email, address, gstin, category_focus, notes)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id`,
+      [pid, cleanName, String(phone).trim(), String(email).trim(), String(address).trim(), String(gstin).trim(), String(category_focus).trim(), String(notes).trim()]
     );
     const created = await db.get('SELECT * FROM suppliers WHERE id = $1', [ins.lastInsertId]);
     await writeAuditLog(db, {
       userId: req.user?.id,
+      projectId: pid,
       entityType: 'supplier',
       entityId: created.id,
       action: 'CREATE',
@@ -72,8 +80,12 @@ export function createSuppliersRouter(db) {
 
   router.put('/:id', async (req, res) => {
     const id = Number(req.params.id);
-    const existing = await db.get('SELECT * FROM suppliers WHERE id = $1 AND is_archived = FALSE', [id]);
-    if (!existing) return res.status(404).json({ error: 'Supplier not found.' });
+    const pid = req.projectId;
+    const existing = await db.get(
+      'SELECT * FROM suppliers WHERE id = $1 AND project_id = $2 AND is_archived = FALSE',
+      [id, pid]
+    );
+    if (!existing) return res.status(404).json({ error: 'Supplier not found in this project.' });
 
     const {
       name = existing.name,
@@ -86,12 +98,14 @@ export function createSuppliersRouter(db) {
     } = req.body;
 
     await db.run(
-      `UPDATE suppliers SET name = $1, phone = $2, email = $3, address = $4, gstin = $5, category_focus = $6, notes = $7, updated_at = NOW() WHERE id = $8`,
-      [String(name).trim(), String(phone).trim(), String(email).trim(), String(address).trim(), String(gstin).trim(), String(category_focus).trim(), String(notes).trim(), id]
+      `UPDATE suppliers SET name = $1, phone = $2, email = $3, address = $4, gstin = $5, category_focus = $6, notes = $7, updated_at = NOW()
+       WHERE id = $8 AND project_id = $9`,
+      [String(name).trim(), String(phone).trim(), String(email).trim(), String(address).trim(), String(gstin).trim(), String(category_focus).trim(), String(notes).trim(), id, pid]
     );
     const updated = await db.get('SELECT * FROM suppliers WHERE id = $1', [id]);
     await writeAuditLog(db, {
       userId: req.user?.id,
+      projectId: pid,
       entityType: 'supplier',
       entityId: id,
       action: 'UPDATE',
@@ -104,11 +118,19 @@ export function createSuppliersRouter(db) {
 
   router.delete('/:id', async (req, res) => {
     const id = Number(req.params.id);
-    const existing = await db.get('SELECT * FROM suppliers WHERE id = $1 AND is_archived = FALSE', [id]);
-    if (!existing) return res.status(404).json({ error: 'Supplier not found.' });
-    await db.run('UPDATE suppliers SET is_archived = TRUE, updated_at = NOW() WHERE id = $1', [id]);
+    const pid = req.projectId;
+    const existing = await db.get(
+      'SELECT * FROM suppliers WHERE id = $1 AND project_id = $2 AND is_archived = FALSE',
+      [id, pid]
+    );
+    if (!existing) return res.status(404).json({ error: 'Supplier not found in this project.' });
+    await db.run(
+      'UPDATE suppliers SET is_archived = TRUE, updated_at = NOW() WHERE id = $1 AND project_id = $2',
+      [id, pid]
+    );
     await writeAuditLog(db, {
       userId: req.user?.id,
+      projectId: pid,
       entityType: 'supplier',
       entityId: id,
       action: 'DELETE',

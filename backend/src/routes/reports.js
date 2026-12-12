@@ -1,21 +1,32 @@
 import { Router } from 'express';
 import { buildReportData, generateExcelReport, generatePdfReportBuffer } from '../services/reportService.js';
 
+function slugifyName(name) {
+  return (
+    String(name || 'project')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 32) || 'project'
+  );
+}
+
 export function createReportsRouter(db) {
   const router = Router();
 
   router.get('/', async (req, res) => {
     const { type = 'complete', date, month, floor_id } = req.query;
-    const report = await buildReportData(db, { type, date, month, floor_id });
+    const report = await buildReportData(db, { projectId: req.projectId, type, date, month, floor_id });
     res.json(report);
   });
 
   router.get('/export/pdf', async (req, res) => {
     try {
       const { type = 'complete', date, month, floor_id } = req.query;
-      const report = await buildReportData(db, { type, date, month, floor_id });
+      const report = await buildReportData(db, { projectId: req.projectId, type, date, month, floor_id });
       const pdfBuffer = await generatePdfReportBuffer(report);
-      const filename = `dream_home_${type}_report_${new Date().toISOString().slice(0, 10)}.pdf`;
+      const code = slugifyName(report.project.project_code || report.project.project_name);
+      const filename = `${code}_${type}_report_${new Date().toISOString().slice(0, 10)}.pdf`;
       res.setHeader('Content-Type', 'application/pdf');
       res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
       res.send(pdfBuffer);
@@ -27,9 +38,10 @@ export function createReportsRouter(db) {
   router.get('/export/excel', async (req, res) => {
     try {
       const { type = 'complete', date, month, floor_id } = req.query;
-      const report = await buildReportData(db, { type, date, month, floor_id });
+      const report = await buildReportData(db, { projectId: req.projectId, type, date, month, floor_id });
       const excelBuffer = await generateExcelReport(report);
-      const filename = `dream_home_${type}_report_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      const code = slugifyName(report.project.project_code || report.project.project_name);
+      const filename = `${code}_${type}_report_${new Date().toISOString().slice(0, 10)}.xlsx`;
       res.setHeader(
         'Content-Type',
         'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'

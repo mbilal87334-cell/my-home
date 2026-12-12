@@ -17,17 +17,44 @@ export function setAuthToken(token) {
   }
 }
 
-export function getAuthHeaders() {
-  return authToken ? { Authorization: `Bearer ${authToken}` } : {};
+let activeProjectId = 1;
+try {
+  const savedPid = Number(localStorage.getItem('hct_active_project_id'));
+  if (Number.isInteger(savedPid) && savedPid > 0) activeProjectId = savedPid;
+} catch {
+  activeProjectId = 1;
+}
+
+export function getActiveProjectId() {
+  return activeProjectId;
+}
+
+export function setActiveProjectId(id) {
+  const num = Number(id);
+  activeProjectId = Number.isInteger(num) && num > 0 ? num : 1;
+  try {
+    localStorage.setItem('hct_active_project_id', String(activeProjectId));
+  } catch {
+    // ignore storage errors
+  }
+  return activeProjectId;
+}
+
+export function getAuthHeaders(includeProject = true) {
+  return {
+    ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+    ...(includeProject && activeProjectId ? { 'X-Project-Id': String(activeProjectId) } : {}),
+  };
 }
 
 async function request(path, options = {}) {
   const isFormData = options.body instanceof FormData;
+  const includeProject = !path.startsWith('/auth') && !path.startsWith('/projects');
   const res = await fetch(`${API_BASE}${path}`, {
     ...options,
     credentials: 'include',
     headers: {
-      ...getAuthHeaders(),
+      ...getAuthHeaders(includeProject),
       ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(options.headers || {}),
     },
@@ -84,9 +111,29 @@ export const api = {
   getAnalytics: () => request('/analytics'),
   getAdvisor: () => request('/advisor'),
 
-  // Project, Floors, Budget Allocations & Stages
+  // Multi-Home Portfolio Management
+  getProjects: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    ).toString();
+    return request(`/projects${qs ? `?${qs}` : ''}`);
+  },
+  getProjectsOverview: () => request('/projects/overview'),
+  getProjectById: (id) => request(`/projects/${id}`),
+  createProject: (payload) => request('/projects', { method: 'POST', body: JSON.stringify(payload) }),
+  updateProjectById: (id, payload) =>
+    request(`/projects/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  uploadProjectPhoto: (id, formData) =>
+    request(`/projects/${id}/photo`, { method: 'POST', body: formData }),
+  archiveProject: (id, archived) =>
+    request(`/projects/${id}/archive`, { method: 'PATCH', body: JSON.stringify({ archived }) }),
+  deleteProject: (id, confirm_name) =>
+    request(`/projects/${id}`, { method: 'DELETE', body: JSON.stringify({ confirm_name }) }),
+
+  // Active Project, Floors, Budget Allocations & Stages
   getProject: () => request('/project'),
   updateProject: (payload) => request('/project', { method: 'PUT', body: JSON.stringify(payload) }),
+  createFloor: (payload) => request('/project/floors', { method: 'POST', body: JSON.stringify(payload) }),
   updateFloor: (id, payload) =>
     request(`/project/floors/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   getBudgetAllocations: () => request('/project/budget-allocations'),

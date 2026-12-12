@@ -39,45 +39,60 @@ export function computeExpenseAmounts({ quantity, unit_price, paid_amount }) {
   };
 }
 
-export async function getProjectSettings(db) {
-  return db.get('SELECT * FROM projects WHERE id = 1');
+export async function getProjectSettings(db, projectId = 1) {
+  return db.get('SELECT * FROM projects WHERE id = $1 AND is_deleted = FALSE', [Number(projectId)]);
 }
 
 /**
- * Computes exact per-worker and per-floor labour summaries with ZERO double counting of advances.
+ * Computes exact per-worker and per-floor labour summaries for a single project
+ * with ZERO double counting of advances.
  */
-export async function getLabourAccounting(db) {
+export async function getLabourAccounting(db, projectId = 1, defaultFloorId = null) {
+  const pid = Number(projectId);
   const workers = await db.all(
     `SELECT w.*, f.name_en AS floor_name_en, f.name_ta AS floor_name_ta
      FROM labour_workers w
      LEFT JOIN floors f ON f.id = w.floor_id
-     WHERE w.is_deleted = FALSE
-     ORDER BY w.is_active DESC, w.name ASC`
+     WHERE w.project_id = $1 AND w.is_deleted = FALSE
+     ORDER BY w.is_active DESC, w.name ASC`,
+    [pid]
   );
 
-  const attByWorkerFloor = await db.all(`
-    SELECT worker_id, floor_id,
-           COALESCE(SUM(day_units), 0) AS days,
-           COALESCE(SUM(earned_amount), 0) AS earned,
-           COUNT(*) AS entries
-    FROM labour_attendance
-    WHERE is_deleted = FALSE
-    GROUP BY worker_id, floor_id
-  `);
+  const attByWorkerFloor = await db.all(
+    `SELECT worker_id, floor_id,
+            COALESCE(SUM(day_units), 0) AS days,
+            COALESCE(SUM(earned_amount), 0) AS earned,
+            COUNT(*) AS entries
+     FROM labour_attendance
+     WHERE project_id = $1 AND is_deleted = FALSE
+     GROUP BY worker_id, floor_id`,
+    [pid]
+  );
 
-  const txByWorkerFloor = await db.all(`
-    SELECT worker_id, floor_id,
-           COALESCE(SUM(CASE WHEN transaction_type = 'advance' THEN amount ELSE 0 END), 0) AS advances,
-           COALESCE(SUM(CASE WHEN transaction_type = 'wage_payment' THEN amount ELSE 0 END), 0) AS wage_payments,
-           COALESCE(SUM(amount), 0) AS paid
-    FROM labour_transactions
-    WHERE is_deleted = FALSE
-    GROUP BY worker_id, floor_id
-  `);
+  const txByWorkerFloor = await db.all(
+    `SELECT worker_id, floor_id,
+            COALESCE(SUM(CASE WHEN transaction_type = 'advance' THEN amount ELSE 0 END), 0) AS advances,
+            COALESCE(SUM(CASE WHEN transaction_type = 'wage_payment' THEN amount ELSE 0 END), 0) AS wage_payments,
+            COALESCE(SUM(amount), 0) AS paid
+     FROM labour_transactions
+     WHERE project_id = $1 AND is_deleted = FALSE
+     GROUP BY worker_id, floor_id`,
+    [pid]
+  );
 
-  const floorDist = new Map(); // floor_id -> { committed, paid, pending }
+  let fallbackFloorId = defaultFloorId;
+  if (!fallbackFloorId) {
+    const fRow = await db.get(
+      `SELECT id FROM floors WHERE project_id = $1 ORDER BY CASE WHEN slug = 'common' THEN 0 ELSE 1 END, sort_order ASC LIMIT 1`,
+      [pid]
+    );
+    fallbackFloorId = fRow?.id || null;
+  }
+
+  const floorDist = new Map();
   const addToFloor = (fid, field, val) => {
-    const key = Number(fid || 4);
+    const key = Number(fid || fallbackFloorId || 0);
+    if (!key) return;
     if (!floorDist.has(key)) floorDist.set(key, { committed: 0, paid: 0, pending: 0, earned: 0 });
     floorDist.get(key)[field] = round2(floorDist.get(key)[field] + val);
   };
@@ -97,7 +112,6 @@ export async function getLabourAccounting(db) {
     const advance_credit = round2(Math.max(0, total_paid - total_earned));
     const committed_cost = round2(Math.max(total_earned, total_paid));
 
-    // Distribute committed, paid, pending across floors so SUM(floors) === OVERALL exactly
     const sourceRows =
       total_earned > 0
         ? wAtt.map((a) => ({ floor_id: a.floor_id, weight: Number(a.earned) }))
@@ -145,30 +159,41 @@ export async function getLabourAccounting(db) {
   return { workers: enrichedWorkers, floorDist };
 }
 
-export async function getWorkerSummaries(db) {
-  const { workers } = await getLabourAccounting(db);
+export async function getWorkerSummaries(db, projectId = 1) {
+  const { workers } = await getLabourAccounting(db, projectId);
   return workers;
 }
 
-export async function getDashboardSummary(db, targetMonth = null) {
-  const settings = await getProjectSettings(db);
+export async function getDashboardSummary(db, targetMonth = null, projectId = 1) {
+  const pid = Number(projectId);
+  const settings = await getProjectSettings(db, pid);
+  if (!settings) {
+    throw new Error(`Project #${pid} not found.`);
+  }
   const excludeLand = Boolean(settings.exclude_land_cost);
 
   const now = new Date();
   const currentMonth =
     targetMonth || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
-  const floors = await db.all('SELECT * FROM floors ORDER BY sort_order ASC');
+  const floors = await db.all(
+    'SELECT * FROM floors WHERE project_id = $1 ORDER BY sort_order ASC',
+    [pid]
+  );
 
-  const expenseRows = await db.all(`
-    SELECT e.*, c.slug AS category_slug, c.name_en AS category_name_en, c.name_ta AS category_name_ta,
-           c.group_type, c.is_optional, c.is_land_cost, c.color_hex,
-           f.slug AS floor_slug, f.name_en AS floor_name_en, f.name_ta AS floor_name_ta
-    FROM expenses e
-    JOIN expense_categories c ON c.id = e.category_id
-    JOIN floors f ON f.id = e.floor_id
-    WHERE e.is_deleted = FALSE
-  `);
+  const commonFloor =
+    floors.find((f) => f.slug === 'common') || floors[floors.length - 1] || floors[0] || null;
+
+  const expenseRows = await db.all(
+    `SELECT e.*, c.slug AS category_slug, c.name_en AS category_name_en, c.name_ta AS category_name_ta,
+            c.group_type, c.is_optional, c.is_land_cost, c.color_hex,
+            f.slug AS floor_slug, f.name_en AS floor_name_en, f.name_ta AS floor_name_ta
+     FROM expenses e
+     JOIN expense_categories c ON c.id = e.category_id
+     JOIN floors f ON f.id = e.floor_id
+     WHERE e.project_id = $1 AND e.is_deleted = FALSE`,
+    [pid]
+  );
 
   let expenses_incurred = 0;
   let expenses_paid = 0;
@@ -186,7 +211,6 @@ export async function getDashboardSummary(db, targetMonth = null) {
   let monthly_expenses = 0;
   let monthly_paid = 0;
 
-  // Floor accumulator map (guarantees SUM(floors) === overall construction expenses)
   const floorStats = new Map(
     floors.map((f) => [
       f.id,
@@ -261,8 +285,7 @@ export async function getDashboardSummary(db, targetMonth = null) {
     }
   }
 
-  // Labour Module Accounting
-  const { workers, floorDist } = await getLabourAccounting(db);
+  const { workers, floorDist } = await getLabourAccounting(db, pid, commonFloor?.id || null);
   const labour_module_earned = round2(workers.reduce((s, w) => s + w.total_earned, 0));
   const labour_module_advances = round2(workers.reduce((s, w) => s + w.total_advances, 0));
   const labour_module_wage_payments = round2(workers.reduce((s, w) => s + w.total_wage_payments, 0));
@@ -272,7 +295,7 @@ export async function getDashboardSummary(db, targetMonth = null) {
   const labour_module_committed = round2(workers.reduce((s, w) => s + w.committed_cost, 0));
 
   for (const [fid, dist] of floorDist.entries()) {
-    const fs = floorStats.get(fid);
+    const fs = floorStats.get(fid) || (commonFloor ? floorStats.get(commonFloor.id) : null);
     if (fs) {
       fs.labour_cost = round2(fs.labour_cost + dist.committed);
       fs.total_expenses = round2(fs.total_expenses + dist.committed);
@@ -287,14 +310,13 @@ export async function getDashboardSummary(db, targetMonth = null) {
     budget_used_pct: fs.budget_allocation > 0 ? round2((fs.total_expenses / fs.budget_allocation) * 100) : 0,
   }));
 
-  // Monthly labour
   const monthAtt = await db.get(
-    `SELECT COALESCE(SUM(earned_amount), 0) AS total FROM labour_attendance WHERE is_deleted = FALSE AND work_date LIKE $1`,
-    [`${currentMonth}%`]
+    `SELECT COALESCE(SUM(earned_amount), 0) AS total FROM labour_attendance WHERE project_id = $1 AND is_deleted = FALSE AND work_date LIKE $2`,
+    [pid, `${currentMonth}%`]
   );
   const monthTx = await db.get(
-    `SELECT COALESCE(SUM(amount), 0) AS total FROM labour_transactions WHERE is_deleted = FALSE AND transaction_date LIKE $1`,
-    [`${currentMonth}%`]
+    `SELECT COALESCE(SUM(amount), 0) AS total FROM labour_transactions WHERE project_id = $1 AND is_deleted = FALSE AND transaction_date LIKE $2`,
+    [pid, `${currentMonth}%`]
   );
   const monthly_labour = round2(Math.max(Number(monthAtt?.total || 0), Number(monthTx?.total || 0)));
   monthly_expenses = round2(monthly_expenses + monthly_labour);
@@ -311,8 +333,10 @@ export async function getDashboardSummary(db, targetMonth = null) {
   const budget_used_pct = total_budget > 0 ? round2((total_amount_spent / total_budget) * 100) : 0;
   const total_labour_expenses = round2(labour_category_expenses + labour_module_committed);
 
-  // Stages
-  const stages = await db.all('SELECT * FROM construction_stages ORDER BY stage_order ASC');
+  const stages = await db.all(
+    'SELECT * FROM construction_stages WHERE project_id = $1 ORDER BY stage_order ASC',
+    [pid]
+  );
   const totalWeight = stages.reduce((sum, st) => sum + Number(st.weight_pct || 0), 0);
   const weightedProgress =
     totalWeight > 0
@@ -325,7 +349,10 @@ export async function getDashboardSummary(db, targetMonth = null) {
         )
       : 0;
 
-  const billCountRow = await db.get('SELECT COUNT(*) AS cnt FROM bills_attachments WHERE is_deleted = FALSE');
+  const billCountRow = await db.get(
+    'SELECT COUNT(*) AS cnt FROM bills_attachments WHERE project_id = $1 AND is_deleted = FALSE',
+    [pid]
+  );
   const billCount = Number(billCountRow?.cnt || 0);
 
   return {
@@ -375,30 +402,33 @@ export async function getDashboardSummary(db, targetMonth = null) {
   };
 }
 
-export async function getAnalyticsData(db) {
-  const summary = await getDashboardSummary(db);
+export async function getAnalyticsData(db, projectId = 1) {
+  const pid = Number(projectId);
+  const summary = await getDashboardSummary(db, null, pid);
   const settings = summary.project;
   const excludeLand = Boolean(settings.exclude_land_cost);
 
   const categories = await db.all('SELECT * FROM expense_categories ORDER BY sort_order ASC');
-  const catExpenseAgg = await db.all(`
-    SELECT category_id,
-           COUNT(*) AS entry_count,
-           COALESCE(SUM(total_amount), 0) AS total_spent,
-           COALESCE(SUM(paid_amount), 0) AS total_paid,
-           COALESCE(SUM(pending_amount), 0) AS total_pending
-    FROM expenses
-    WHERE is_deleted = FALSE
-    GROUP BY category_id
-  `);
+  const catExpenseAgg = await db.all(
+    `SELECT category_id,
+            COUNT(*) AS entry_count,
+            COALESCE(SUM(total_amount), 0) AS total_spent,
+            COALESCE(SUM(paid_amount), 0) AS total_paid,
+            COALESCE(SUM(pending_amount), 0) AS total_pending
+     FROM expenses
+     WHERE project_id = $1 AND is_deleted = FALSE
+     GROUP BY category_id`,
+    [pid]
+  );
   const catMap = new Map(catExpenseAgg.map((r) => [Number(r.category_id), r]));
 
-  const customAllocs = await db.all(`
-    SELECT category_id, COALESCE(SUM(allocated_amount), 0) AS allocated_amount
-    FROM budget_allocations
-    WHERE category_id IS NOT NULL
-    GROUP BY category_id
-  `);
+  const customAllocs = await db.all(
+    `SELECT category_id, COALESCE(SUM(allocated_amount), 0) AS allocated_amount
+     FROM budget_allocations
+     WHERE project_id = $1 AND category_id IS NOT NULL
+     GROUP BY category_id`,
+    [pid]
+  );
   const allocMap = new Map(customAllocs.map((a) => [Number(a.category_id), Number(a.allocated_amount)]));
 
   const category_breakdown = categories.map((cat) => {
@@ -457,25 +487,27 @@ export async function getAnalyticsData(db) {
             COALESCE(SUM(e.paid_amount), 0) AS expense_paid
      FROM expenses e
      JOIN expense_categories c ON c.id = e.category_id
-     WHERE e.is_deleted = FALSE AND ($1 = 0 OR c.is_land_cost = FALSE)
+     WHERE e.project_id = $1 AND e.is_deleted = FALSE AND ($2 = 0 OR c.is_land_cost = FALSE)
      GROUP BY substr(e.expense_date, 1, 7)
      ORDER BY month ASC`,
-    [excludeLand ? 1 : 0]
+    [pid, excludeLand ? 1 : 0]
   );
 
-  const monthlyAttRows = await db.all(`
-    SELECT substr(work_date, 1, 7) AS month, COALESCE(SUM(earned_amount), 0) AS labour_earned
-    FROM labour_attendance
-    WHERE is_deleted = FALSE
-    GROUP BY substr(work_date, 1, 7)
-  `);
+  const monthlyAttRows = await db.all(
+    `SELECT substr(work_date, 1, 7) AS month, COALESCE(SUM(earned_amount), 0) AS labour_earned
+     FROM labour_attendance
+     WHERE project_id = $1 AND is_deleted = FALSE
+     GROUP BY substr(work_date, 1, 7)`,
+    [pid]
+  );
 
-  const monthlyTxRows = await db.all(`
-    SELECT substr(transaction_date, 1, 7) AS month, COALESCE(SUM(amount), 0) AS labour_paid
-    FROM labour_transactions
-    WHERE is_deleted = FALSE
-    GROUP BY substr(transaction_date, 1, 7)
-  `);
+  const monthlyTxRows = await db.all(
+    `SELECT substr(transaction_date, 1, 7) AS month, COALESCE(SUM(amount), 0) AS labour_paid
+     FROM labour_transactions
+     WHERE project_id = $1 AND is_deleted = FALSE
+     GROUP BY substr(transaction_date, 1, 7)`,
+    [pid]
+  );
 
   const monthSet = new Set([
     ...monthlyExpRows.map((r) => r.month),
@@ -529,4 +561,45 @@ export async function getAnalyticsData(db) {
       other: summary.kpis.total_other_expenses,
     },
   };
+}
+
+/**
+ * Global consolidated overview across all authorized projects (read-only reporting).
+ * Individual project dashboards never pull from this endpoint.
+ */
+export async function getGlobalProjectsOverview(db, user) {
+  const isAdmin = user?.role === 'admin';
+  const rows = isAdmin
+    ? await db.all('SELECT * FROM projects WHERE is_deleted = FALSE ORDER BY id ASC')
+    : await db.all(
+        'SELECT * FROM projects WHERE is_deleted = FALSE AND (owner_user_id = $1 OR owner_user_id IS NULL) ORDER BY id ASC',
+        [Number(user.id)]
+      );
+
+  const projects = [];
+  for (const p of rows) {
+    const summary = await getDashboardSummary(db, null, p.id);
+    projects.push({
+      ...summary.project,
+      floor_count: summary.floors.length,
+      floors: summary.floors,
+      kpis: summary.kpis,
+    });
+  }
+
+  const nonArchived = projects.filter((p) => !Boolean(p.is_archived));
+  const totals = {
+    total_projects: projects.length,
+    active_projects: nonArchived.filter((p) => p.status !== 'Completed' && p.status !== 'Archived').length,
+    completed_projects: projects.filter((p) => p.status === 'Completed').length,
+    archived_projects: projects.filter((p) => Boolean(p.is_archived) || p.status === 'Archived').length,
+    over_budget_projects: nonArchived.filter((p) => p.kpis.is_over_budget).length,
+    total_combined_budget: round2(nonArchived.reduce((s, p) => s + p.kpis.total_budget, 0)),
+    total_combined_spent: round2(nonArchived.reduce((s, p) => s + p.kpis.total_amount_spent, 0)),
+    total_combined_paid: round2(nonArchived.reduce((s, p) => s + p.kpis.total_paid, 0)),
+    total_combined_pending: round2(nonArchived.reduce((s, p) => s + p.kpis.pending_payments, 0)),
+    total_combined_remaining: round2(nonArchived.reduce((s, p) => s + p.kpis.remaining_budget, 0)),
+  };
+
+  return { totals, projects };
 }

@@ -63,6 +63,10 @@ export function createAuthRouter(db) {
         [ins.lastInsertId]
       );
 
+      if (existingUsers === 0) {
+        await db.run('UPDATE projects SET owner_user_id = $1 WHERE owner_user_id IS NULL', [user.id]);
+      }
+
       await writeAuditLog(db, {
         userId: user.id,
         entityType: 'user',

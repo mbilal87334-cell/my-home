@@ -1,11 +1,12 @@
 import { round2 } from '../db/database.js';
 import { getAnalyticsData, getWorkerSummaries } from './financeService.js';
 
-export async function runFinancialAdvisor(db) {
-  const analytics = await getAnalyticsData(db);
+export async function runFinancialAdvisor(db, projectId = 1) {
+  const pid = Number(projectId);
+  const analytics = await getAnalyticsData(db, pid);
   const { summary, category_breakdown, floor_breakdown } = analytics;
   const { kpis, project, stages } = summary;
-  const workers = await getWorkerSummaries(db);
+  const workers = await getWorkerSummaries(db, pid);
 
   // 1. ACTUAL: Highest Spending Categories (excluding Land Cost from construction categories)
   const highest_spending_categories = category_breakdown
@@ -26,14 +27,15 @@ export async function runFinancialAdvisor(db) {
     }));
 
   // 2. ACTUAL: Unusual Price Increases
-  const priceRows = await db.all(`
-    SELECT e.id, e.expense_date, e.item_name, e.unit, e.unit_price, e.quantity, e.supplier_name,
-           c.name_en AS category_name_en, c.name_ta AS category_name_ta
-    FROM expenses e
-    JOIN expense_categories c ON c.id = e.category_id
-    WHERE e.is_deleted = FALSE AND e.unit_price > 0 AND e.quantity > 0
-    ORDER BY e.expense_date ASC, e.id ASC
-  `);
+  const priceRows = await db.all(
+    `SELECT e.id, e.expense_date, e.item_name, e.unit, e.unit_price, e.quantity, e.supplier_name,
+            c.name_en AS category_name_en, c.name_ta AS category_name_ta
+     FROM expenses e
+     JOIN expense_categories c ON c.id = e.category_id
+     WHERE e.project_id = $1 AND e.is_deleted = FALSE AND e.unit_price > 0 AND e.quantity > 0
+     ORDER BY e.expense_date ASC, e.id ASC`,
+    [pid]
+  );
 
   const itemGroups = new Map();
   for (const row of priceRows) {
@@ -75,7 +77,8 @@ export async function runFinancialAdvisor(db) {
 
   // 3. ACTUAL: Duplicate Bills Detection (PostgreSQL + SQLite portable grouping)
   const bills = await db.all(
-    `SELECT id, file_hash, original_filename, expense_id FROM bills_attachments WHERE is_deleted = FALSE`
+    `SELECT id, file_hash, original_filename, expense_id FROM bills_attachments WHERE project_id = $1 AND is_deleted = FALSE`,
+    [pid]
   );
   const hashGroups = new Map();
   for (const b of bills) {
@@ -96,7 +99,8 @@ export async function runFinancialAdvisor(db) {
   }
 
   const allExp = await db.all(
-    `SELECT id, expense_date, supplier_name, item_name, total_amount, bill_number FROM expenses WHERE is_deleted = FALSE`
+    `SELECT id, expense_date, supplier_name, item_name, total_amount, bill_number FROM expenses WHERE project_id = $1 AND is_deleted = FALSE`,
+    [pid]
   );
   const billNoMap = new Map();
   const comboMap = new Map();
@@ -139,17 +143,18 @@ export async function runFinancialAdvisor(db) {
   }
 
   // 4. ACTUAL: Pending Payments Analysis
-  const pendingExpenseItems = await db.all(`
-    SELECT e.id, e.expense_date, e.item_name, e.supplier_name, e.total_amount,
-           e.paid_amount, e.pending_amount, e.payment_status, e.bill_number,
-           c.name_en AS category_name_en, c.name_ta AS category_name_ta,
-           f.name_en AS floor_name_en
-    FROM expenses e
-    JOIN expense_categories c ON c.id = e.category_id
-    JOIN floors f ON f.id = e.floor_id
-    WHERE e.is_deleted = FALSE AND e.pending_amount > 0 AND c.is_land_cost = FALSE
-    ORDER BY e.pending_amount DESC, e.expense_date ASC
-  `);
+  const pendingExpenseItems = await db.all(
+    `SELECT e.id, e.expense_date, e.item_name, e.supplier_name, e.total_amount,
+            e.paid_amount, e.pending_amount, e.payment_status, e.bill_number,
+            c.name_en AS category_name_en, c.name_ta AS category_name_ta,
+            f.name_en AS floor_name_en
+     FROM expenses e
+     JOIN expense_categories c ON c.id = e.category_id
+     JOIN floors f ON f.id = e.floor_id
+     WHERE e.project_id = $1 AND e.is_deleted = FALSE AND e.pending_amount > 0 AND c.is_land_cost = FALSE
+     ORDER BY e.pending_amount DESC, e.expense_date ASC`,
+    [pid]
+  );
 
   const pendingWorkers = workers
     .filter((w) => w.pending_balance > 0)
@@ -276,7 +281,7 @@ export async function runFinancialAdvisor(db) {
     estimated_future_expenses: {
       is_estimate: true,
       disclaimer:
-        'ESTIMATE ONLY — Derived from uncompleted construction stages on your ₹65,00,000 construction budget (land cost excluded). Not actual recorded expenses.',
+        `ESTIMATE ONLY — Derived from uncompleted construction stages on your ₹${Number(project.total_budget || 0).toLocaleString('en-IN')} construction budget${project.exclude_land_cost ? ' (land cost excluded)' : ''}. Not actual recorded expenses.`,
       disclaimer_ta:
         'மதிப்பீடு மட்டுமே — முடிக்கப்படாத கட்டுமான நிலைகளின் அடிப்படையில் கணிக்கப்பட்டது. இவை பதிவு செய்யப்பட்ட உண்மையான செலவுகள் அல்ல.',
       benchmark_future_estimate_total,

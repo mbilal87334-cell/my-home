@@ -11,7 +11,9 @@ import {
   DEFAULT_DB_PATH,
 } from './db/database.js';
 import { requireAuth } from './middleware/auth.js';
+import { resolveProjectContext } from './middleware/projectContext.js';
 import { createAuthRouter } from './routes/auth.js';
+import { createProjectsRouter } from './routes/projects.js';
 import { createProjectRouter } from './routes/project.js';
 import { createCategoriesRouter } from './routes/categories.js';
 import { createSuppliersRouter } from './routes/suppliers.js';
@@ -91,18 +93,22 @@ export async function createApp({
 
   // All financial & operational routes require authenticated session
   const authGuard = requireAuth(db);
+  const projectScope = resolveProjectContext(db);
   app.use('/api', apiLimiter);
-  app.use('/api/project', authGuard, createProjectRouter(db));
-  app.use('/api/categories', authGuard, createCategoriesRouter(db));
-  app.use('/api/suppliers', authGuard, createSuppliersRouter(db));
-  app.use('/api/expenses', authGuard, createExpensesRouter(db));
-  app.use('/api/payments', authGuard, createPaymentsRouter(db));
-  app.use('/api/labour', authGuard, createLabourRouter(db));
-  app.use('/api/inventory', authGuard, createInventoryRouter(db));
-  app.use('/api/bills', authGuard, createBillsRouter(db, billsDir));
-  app.use('/api', authGuard, createAnalyticsRouter(db));
-  app.use('/api/reports', authGuard, createReportsRouter(db));
-  app.use('/api/backups', authGuard, createBackupsRouter(db));
+  // Multi-house CRUD & Global Overview (independent of single active project)
+  app.use('/api/projects', authGuard, createProjectsRouter(db, billsDir));
+  // Active-house scoped modules (strictly isolated by project_id)
+  app.use('/api/project', authGuard, projectScope, createProjectRouter(db));
+  app.use('/api/categories', authGuard, projectScope, createCategoriesRouter(db));
+  app.use('/api/suppliers', authGuard, projectScope, createSuppliersRouter(db));
+  app.use('/api/expenses', authGuard, projectScope, createExpensesRouter(db));
+  app.use('/api/payments', authGuard, projectScope, createPaymentsRouter(db));
+  app.use('/api/labour', authGuard, projectScope, createLabourRouter(db));
+  app.use('/api/inventory', authGuard, projectScope, createInventoryRouter(db));
+  app.use('/api/bills', authGuard, projectScope, createBillsRouter(db, billsDir));
+  app.use('/api/reports', authGuard, projectScope, createReportsRouter(db));
+  app.use('/api/backups', authGuard, projectScope, createBackupsRouter(db));
+  app.use('/api', authGuard, projectScope, createAnalyticsRouter(db));
 
   // Serve built frontend in production
   const frontendDist = path.resolve(path.dirname(DEFAULT_DB_PATH), '..', '..', 'frontend', 'dist');

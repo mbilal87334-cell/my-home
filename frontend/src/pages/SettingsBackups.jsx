@@ -54,6 +54,21 @@ export default function SettingsBackups({ project, user, lang, onDataChanged, on
   }, []);
 
   useEffect(() => {
+    if (project) {
+      setForm({
+        project_name: project.project_name || 'My Dream Home – Construction Management System',
+        project_name_ta: project.project_name_ta || 'என் கனவு இல்லம் – கட்டுமான மேலாண்மை',
+        total_budget: project.total_budget || 6500000,
+        status: project.status || 'Started',
+        start_date: project.start_date || '',
+        location: project.location || project.city || '',
+        owner_name: project.owner_name || '',
+        exclude_land_cost: project.exclude_land_cost !== false && project.exclude_land_cost !== 0,
+      });
+    }
+  }, [project]);
+
+  useEffect(() => {
     loadBackupsAndLogs();
   }, [loadBackupsAndLogs]);
 
@@ -129,8 +144,8 @@ export default function SettingsBackups({ project, user, lang, onDataChanged, on
         eyebrow={L('Administration & Security', 'நிர்வாகம் & பாதுகாப்பு')}
         title={L('Profile, Settings, Backups & Restore', 'சுயவிவரம், அமைப்புகள் & தரவு காப்பு')}
         subtitle={L(
-          'Manage your account, ₹65,00,000 construction budget settings, cloud backups, and one-click restore.',
-          'உங்கள் கணக்கு, ₹65,00,000 பட்ஜெட் அமைப்புகள் மற்றும் தரவு மீட்டெடுப்பை நிர்வகிக்கவும்.'
+          `Manage your account, ${formatINR(project?.total_budget || 6500000)} budget settings, cloud backups, and one-click restore.`,
+          'உங்கள் கணக்கு, பட்ஜெட் அமைப்புகள் மற்றும் தரவு மீட்டெடுப்பை நிர்வகிக்கவும்.'
         )}
       />
 
@@ -263,7 +278,7 @@ export default function SettingsBackups({ project, user, lang, onDataChanged, on
                 checked={form.exclude_land_cost}
                 onChange={(e) => setForm({ ...form, exclude_land_cost: e.target.checked })}
               />
-              Exclude Land Purchase & Registration cost from ₹65,00,000 construction budget
+              Exclude Land Purchase & Registration cost from construction budget
             </label>
             <Button type="submit" size="sm">
               <Save className="h-4 w-4" /> Save Settings

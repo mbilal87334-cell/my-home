@@ -17,6 +17,25 @@ export function formatLakhs(value) {
   return formatINR(num);
 }
 
+export function formatINRCompact(value) {
+  const num = Number(value || 0);
+  const abs = Math.abs(num);
+  const sign = num < 0 ? '-' : '';
+  if (abs >= 10000000) {
+    const cr = (abs / 10000000).toFixed(2).replace(/\.00$/, '');
+    return `${sign}₹${cr}Cr`;
+  }
+  if (abs >= 100000) {
+    const l = (abs / 100000).toFixed(1).replace(/\.0$/, '');
+    return `${sign}₹${l}L`;
+  }
+  if (abs >= 1000) {
+    const k = (abs / 1000).toFixed(0);
+    return `${sign}₹${k}K`;
+  }
+  return formatINR(num);
+}
+
 export function todayISO() {
   const now = new Date();
   const y = now.getFullYear();

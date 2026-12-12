@@ -1,40 +1,47 @@
 import { Router } from 'express';
 import { round2, writeAuditLog } from '../db/database.js';
+import { getProjectFloorOrThrow } from '../middleware/projectContext.js';
 import { computeExpenseAmounts } from '../services/financeService.js';
 
-async function ensureSupplier(db, supplierName) {
+async function ensureSupplier(db, projectId, supplierName) {
   const trimmed = String(supplierName || '').trim();
   if (!trimmed) return null;
   const existing = await db.get(
-    'SELECT id FROM suppliers WHERE LOWER(TRIM(name)) = LOWER($1)',
-    [trimmed]
+    'SELECT id FROM suppliers WHERE project_id = $1 AND is_archived = FALSE AND LOWER(TRIM(name)) = LOWER($2)',
+    [Number(projectId), trimmed]
   );
   if (existing) return existing.id;
-  const ins = await db.run('INSERT INTO suppliers (name) VALUES ($1) RETURNING id', [trimmed]);
+  const ins = await db.run(
+    'INSERT INTO suppliers (project_id, name) VALUES ($1, $2) RETURNING id',
+    [Number(projectId), trimmed]
+  );
   return ins.lastInsertId;
 }
 
 async function findDuplicateExpense(
   db,
+  projectId,
   { bill_number, supplier_name, expense_date, item_name, total_amount, excludeId = null }
 ) {
+  const pid = Number(projectId);
   const cleanBill = String(bill_number || '').trim();
   const cleanSupplier = String(supplier_name || '').trim();
 
   if (cleanBill) {
-    const params = [cleanBill, cleanSupplier];
+    const params = [pid, cleanBill, cleanSupplier];
     let excl = '';
     if (excludeId !== null) {
-      excl = ' AND id != $3';
+      excl = ' AND id != $4';
       params.push(excludeId);
     }
     const dupBill = await db.get(
       `SELECT id, expense_date, item_name, supplier_name, total_amount, bill_number
        FROM expenses
-       WHERE is_deleted = FALSE
+       WHERE project_id = $1
+         AND is_deleted = FALSE
          AND TRIM(bill_number) != ''
-         AND LOWER(TRIM(bill_number)) = LOWER($1)
-         AND LOWER(TRIM(supplier_name)) = LOWER($2)${excl}
+         AND LOWER(TRIM(bill_number)) = LOWER($2)
+         AND LOWER(TRIM(supplier_name)) = LOWER($3)${excl}
        LIMIT 1`,
       params
     );
@@ -48,20 +55,21 @@ async function findDuplicateExpense(
     }
   }
 
-  const params2 = [expense_date, cleanSupplier, String(item_name || '').trim(), total_amount];
+  const params2 = [pid, expense_date, cleanSupplier, String(item_name || '').trim(), total_amount];
   let excl2 = '';
   if (excludeId !== null) {
-    excl2 = ' AND id != $5';
+    excl2 = ' AND id != $6';
     params2.push(excludeId);
   }
   const dupExact = await db.get(
     `SELECT id, expense_date, item_name, supplier_name, total_amount, bill_number
      FROM expenses
-     WHERE is_deleted = FALSE
-       AND expense_date = $1
-       AND LOWER(TRIM(supplier_name)) = LOWER($2)
-       AND LOWER(TRIM(item_name)) = LOWER($3)
-       AND ABS(total_amount - $4) < 0.01${excl2}
+     WHERE project_id = $1
+       AND is_deleted = FALSE
+       AND expense_date = $2
+       AND LOWER(TRIM(supplier_name)) = LOWER($3)
+       AND LOWER(TRIM(item_name)) = LOWER($4)
+       AND ABS(total_amount - $5) < 0.01${excl2}
      LIMIT 1`,
     params2
   );
@@ -80,6 +88,7 @@ export function createExpensesRouter(db) {
   const router = Router();
 
   router.get('/', async (req, res) => {
+    const pid = req.projectId;
     const { category_id, floor_id, payment_status, month, search, supplier, include_deleted } = req.query;
 
     let sql = `
@@ -90,10 +99,10 @@ export function createExpensesRouter(db) {
       FROM expenses e
       JOIN expense_categories c ON c.id = e.category_id
       JOIN floors f ON f.id = e.floor_id
-      WHERE 1=1
+      WHERE e.project_id = $1
     `;
-    const params = [];
-    let pIdx = 1;
+    const params = [pid];
+    let pIdx = 2;
 
     if (include_deleted !== 'true') sql += ` AND e.is_deleted = FALSE`;
     if (category_id) {
@@ -129,7 +138,8 @@ export function createExpensesRouter(db) {
     const bills = await db.all(
       `SELECT id, expense_id, original_filename, bill_type, mime_type, file_size, file_url, storage_provider, uploaded_at
        FROM bills_attachments
-       WHERE is_deleted = FALSE AND expense_id IS NOT NULL`
+       WHERE project_id = $1 AND is_deleted = FALSE AND expense_id IS NOT NULL`,
+      [pid]
     );
     const billMap = new Map();
     for (const b of bills) {
@@ -157,9 +167,10 @@ export function createExpensesRouter(db) {
 
   router.post('/', async (req, res) => {
     try {
+      const pid = req.projectId;
       const {
         expense_date,
-        floor_id = 4, // Default Common if omitted
+        floor_id,
         category_id,
         supplier_name = '',
         contractor_id = null,
@@ -183,12 +194,10 @@ export function createExpensesRouter(db) {
       const category = await db.get('SELECT * FROM expense_categories WHERE id = $1', [Number(category_id)]);
       if (!category) return res.status(400).json({ error: 'Invalid category selected.' });
 
-      const floor = await db.get('SELECT * FROM floors WHERE id = $1', [Number(floor_id)]);
-      if (!floor) return res.status(400).json({ error: 'Invalid floor selected.' });
-
+      const floor = await getProjectFloorOrThrow(db, pid, floor_id);
       const calc = computeExpenseAmounts({ quantity, unit_price, paid_amount });
 
-      const dup = await findDuplicateExpense(db, {
+      const dup = await findDuplicateExpense(db, pid, {
         bill_number,
         supplier_name,
         expense_date,
@@ -199,7 +208,7 @@ export function createExpensesRouter(db) {
         return res.status(409).json(dup);
       }
 
-      const supplierId = await ensureSupplier(db, supplier_name);
+      const supplierId = await ensureSupplier(db, pid, supplier_name);
 
       const ins = await db.run(
         `INSERT INTO expenses (
@@ -207,9 +216,10 @@ export function createExpensesRouter(db) {
            expense_date, item_name, quantity, unit, unit_price, total_amount,
            payment_method, paid_amount, pending_amount, payment_status,
            bill_number, notes, is_historical, created_by
-         ) VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
          RETURNING id`,
         [
+          pid,
           floor.id,
           category.id,
           supplierId,
@@ -236,8 +246,9 @@ export function createExpensesRouter(db) {
       if (calc.paid_amount > 0 && payment_method !== 'Credit') {
         await db.run(
           `INSERT INTO payments (project_id, expense_id, supplier_id, floor_id, payment_date, amount, payment_method, notes, created_by)
-           VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8)`,
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
           [
+            pid,
             expenseId,
             supplierId,
             floor.id,
@@ -252,22 +263,23 @@ export function createExpensesRouter(db) {
 
       if (add_to_inventory && calc.quantity > 0) {
         let mat = await db.get(
-          `SELECT * FROM materials WHERE is_deleted = FALSE AND LOWER(TRIM(material_name)) = LOWER($1) AND category_id = $2 LIMIT 1`,
-          [String(item_name).trim(), category.id]
+          `SELECT * FROM materials WHERE project_id = $1 AND is_deleted = FALSE AND LOWER(TRIM(material_name)) = LOWER($2) AND category_id = $3 LIMIT 1`,
+          [pid, String(item_name).trim(), category.id]
         );
         if (!mat) {
           const matRes = await db.run(
-            `INSERT INTO materials (project_id, material_name, category_id, unit) VALUES (1, $1, $2, $3) RETURNING id`,
-            [String(item_name).trim(), category.id, String(unit || 'Units').trim()]
+            `INSERT INTO materials (project_id, material_name, category_id, unit) VALUES ($1, $2, $3, $4) RETURNING id`,
+            [pid, String(item_name).trim(), category.id, String(unit || 'Units').trim()]
           );
           mat = { id: matRes.lastInsertId };
         }
         await db.run(
           `INSERT INTO inventory_movements (
-             material_id, floor_id, expense_id, movement_date, movement_type,
+             project_id, material_id, floor_id, expense_id, movement_date, movement_type,
              quantity, unit_price, total_cost, supplier_name, notes
-           ) VALUES ($1, $2, $3, $4, 'purchase', $5, $6, $7, $8, $9)`,
+           ) VALUES ($1, $2, $3, $4, $5, 'purchase', $6, $7, $8, $9, $10)`,
           [
+            pid,
             mat.id,
             floor.id,
             expenseId,
@@ -287,12 +299,13 @@ export function createExpensesRouter(db) {
          FROM expenses e
          JOIN expense_categories c ON c.id = e.category_id
          JOIN floors f ON f.id = e.floor_id
-         WHERE e.id = $1`,
-        [expenseId]
+         WHERE e.id = $1 AND e.project_id = $2`,
+        [expenseId, pid]
       );
 
       await writeAuditLog(db, {
         userId: req.user?.id,
+        projectId: pid,
         entityType: 'expense',
         entityId: expenseId,
         action: 'CREATE',
@@ -302,15 +315,19 @@ export function createExpensesRouter(db) {
 
       res.status(201).json({ expense: created });
     } catch (err) {
-      res.status(400).json({ error: err.message });
+      res.status(err.status || 400).json({ error: err.message });
     }
   });
 
   router.put('/:id', async (req, res) => {
     try {
       const id = Number(req.params.id);
-      const existing = await db.get('SELECT * FROM expenses WHERE id = $1 AND is_deleted = FALSE', [id]);
-      if (!existing) return res.status(404).json({ error: 'Expense record not found.' });
+      const pid = req.projectId;
+      const existing = await db.get(
+        'SELECT * FROM expenses WHERE id = $1 AND project_id = $2 AND is_deleted = FALSE',
+        [id, pid]
+      );
+      if (!existing) return res.status(404).json({ error: 'Expense record not found in this project.' });
 
       const {
         expense_date = existing.expense_date,
@@ -329,9 +346,10 @@ export function createExpensesRouter(db) {
         allow_duplicate = true,
       } = req.body;
 
+      const floor = await getProjectFloorOrThrow(db, pid, floor_id);
       const calc = computeExpenseAmounts({ quantity, unit_price, paid_amount });
 
-      const dup = await findDuplicateExpense(db, {
+      const dup = await findDuplicateExpense(db, pid, {
         bill_number,
         supplier_name,
         expense_date,
@@ -343,7 +361,7 @@ export function createExpensesRouter(db) {
         return res.status(409).json(dup);
       }
 
-      const supplierId = await ensureSupplier(db, supplier_name);
+      const supplierId = await ensureSupplier(db, pid, supplier_name);
 
       await db.run(
         `UPDATE expenses
@@ -351,10 +369,10 @@ export function createExpensesRouter(db) {
              item_name = $6, quantity = $7, unit = $8, unit_price = $9, total_amount = $10,
              payment_method = $11, paid_amount = $12, pending_amount = $13, payment_status = $14,
              bill_number = $15, notes = $16, is_historical = $17, updated_at = NOW()
-         WHERE id = $18`,
+         WHERE id = $18 AND project_id = $19`,
         [
           expense_date,
-          Number(floor_id),
+          floor.id,
           Number(category_id),
           supplierId,
           String(supplier_name || '').trim(),
@@ -371,21 +389,23 @@ export function createExpensesRouter(db) {
           String(notes || '').trim(),
           Boolean(is_historical),
           id,
+          pid,
         ]
       );
 
       await db.run(
         `UPDATE inventory_movements
          SET floor_id = $1, movement_date = $2, quantity = $3, unit_price = $4, total_cost = $5, supplier_name = $6
-         WHERE expense_id = $7 AND movement_type = 'purchase' AND is_deleted = FALSE`,
+         WHERE expense_id = $7 AND project_id = $8 AND movement_type = 'purchase' AND is_deleted = FALSE`,
         [
-          Number(floor_id),
+          floor.id,
           expense_date,
           calc.quantity,
           calc.unit_price,
           calc.total_amount,
           String(supplier_name || '').trim(),
           id,
+          pid,
         ]
       );
 
@@ -395,12 +415,13 @@ export function createExpensesRouter(db) {
          FROM expenses e
          JOIN expense_categories c ON c.id = e.category_id
          JOIN floors f ON f.id = e.floor_id
-         WHERE e.id = $1`,
-        [id]
+         WHERE e.id = $1 AND e.project_id = $2`,
+        [id, pid]
       );
 
       await writeAuditLog(db, {
         userId: req.user?.id,
+        projectId: pid,
         entityType: 'expense',
         entityId: id,
         action: 'UPDATE',
@@ -411,15 +432,19 @@ export function createExpensesRouter(db) {
 
       res.json({ expense: updated });
     } catch (err) {
-      res.status(400).json({ error: err.message });
+      res.status(err.status || 400).json({ error: err.message });
     }
   });
 
   router.post('/:id/pay', async (req, res) => {
     try {
       const id = Number(req.params.id);
-      const existing = await db.get('SELECT * FROM expenses WHERE id = $1 AND is_deleted = FALSE', [id]);
-      if (!existing) return res.status(404).json({ error: 'Expense record not found.' });
+      const pid = req.projectId;
+      const existing = await db.get(
+        'SELECT * FROM expenses WHERE id = $1 AND project_id = $2 AND is_deleted = FALSE',
+        [id, pid]
+      );
+      if (!existing) return res.status(404).json({ error: 'Expense record not found in this project.' });
 
       const addAmount = round2(Number(req.body.amount || 0));
       if (!Number.isFinite(addAmount) || addAmount <= 0) {
@@ -446,7 +471,7 @@ export function createExpensesRouter(db) {
         `UPDATE expenses
          SET paid_amount = $1, pending_amount = $2, payment_status = $3,
              payment_method = $4, notes = $5, updated_at = NOW()
-         WHERE id = $6`,
+         WHERE id = $6 AND project_id = $7`,
         [
           calc.paid_amount,
           calc.pending_amount,
@@ -454,13 +479,15 @@ export function createExpensesRouter(db) {
           method,
           `${existing.notes || ''}${noteAppend}`.trim(),
           id,
+          pid,
         ]
       );
 
       const payIns = await db.run(
         `INSERT INTO payments (project_id, expense_id, supplier_id, floor_id, payment_date, amount, payment_method, reference_no, notes, created_by)
-         VALUES (1, $1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id`,
         [
+          pid,
           id,
           existing.supplier_id,
           existing.floor_id,
@@ -476,6 +503,7 @@ export function createExpensesRouter(db) {
       const updated = await db.get('SELECT * FROM expenses WHERE id = $1', [id]);
       await writeAuditLog(db, {
         userId: req.user?.id,
+        projectId: pid,
         entityType: 'payment',
         entityId: payIns.lastInsertId,
         action: 'CREATE',
@@ -491,19 +519,24 @@ export function createExpensesRouter(db) {
 
   router.delete('/:id', async (req, res) => {
     const id = Number(req.params.id);
-    const existing = await db.get('SELECT * FROM expenses WHERE id = $1 AND is_deleted = FALSE', [id]);
-    if (!existing) return res.status(404).json({ error: 'Expense record not found.' });
+    const pid = req.projectId;
+    const existing = await db.get(
+      'SELECT * FROM expenses WHERE id = $1 AND project_id = $2 AND is_deleted = FALSE',
+      [id, pid]
+    );
+    if (!existing) return res.status(404).json({ error: 'Expense record not found in this project.' });
 
     const reason = String(req.body?.reason || req.query?.reason || 'Deleted by user after confirmation').trim();
     await db.run(
-      `UPDATE expenses SET is_deleted = TRUE, deleted_at = NOW(), delete_reason = $1 WHERE id = $2`,
-      [reason, id]
+      `UPDATE expenses SET is_deleted = TRUE, deleted_at = NOW(), delete_reason = $1 WHERE id = $2 AND project_id = $3`,
+      [reason, id, pid]
     );
-    await db.run(`UPDATE inventory_movements SET is_deleted = TRUE WHERE expense_id = $1`, [id]);
-    await db.run(`UPDATE payments SET is_deleted = TRUE WHERE expense_id = $1`, [id]);
+    await db.run(`UPDATE inventory_movements SET is_deleted = TRUE WHERE expense_id = $1 AND project_id = $2`, [id, pid]);
+    await db.run(`UPDATE payments SET is_deleted = TRUE WHERE expense_id = $1 AND project_id = $2`, [id, pid]);
 
     await writeAuditLog(db, {
       userId: req.user?.id,
+      projectId: pid,
       entityType: 'expense',
       entityId: id,
       action: 'DELETE',

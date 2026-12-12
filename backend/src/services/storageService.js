@@ -144,11 +144,11 @@ export function createStorageService({ billsDir } = {}) {
     provider,
     getStatus,
 
-    async uploadFile({ buffer, originalFilename, mimeType }) {
+    async uploadFile({ buffer, originalFilename, mimeType, prefix = 'bills' }) {
       const ext =
         path.extname(originalFilename || '').toLowerCase() ||
         (mimeType === 'application/pdf' ? '.pdf' : '.jpg');
-      const key = `bills/${new Date().toISOString().slice(0, 7)}/bill_${Date.now()}_${crypto
+      const key = `${prefix}/${new Date().toISOString().slice(0, 7)}/${prefix === 'projects' ? 'house' : 'bill'}_${Date.now()}_${crypto
         .randomBytes(5)
         .toString('hex')}${ext}`;
 

@@ -125,7 +125,7 @@ export default function Dashboard({
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
           <div>
             <span className="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">
-              {L('₹65,00,000 Construction Budget Utilization', '₹65,00,000 கட்டுமான பட்ஜெட் பயன்பாடு')}
+              {L(`${formatINR(kpis.total_budget)} Construction Budget Utilization`, 'கட்டுமான பட்ஜெட் பயன்பாடு')}
             </span>
             <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
               <span className="text-2xl font-bold tabular-nums text-[#1D1D1F]">
@@ -185,7 +185,7 @@ export default function Dashboard({
         <KpiCard
           title={L('Total Amount Spent', 'மொத்த செலவு')}
           value={formatINR(kpis.total_amount_spent)}
-          subtitle={`${kpis.budget_used_pct}% ${L('of ₹65L used', 'பயன்படுத்தப்பட்டது')} • ${L('Month:', 'மாதம்:')} ${formatINR(kpis.monthly_expenses)}`}
+          subtitle={`${kpis.budget_used_pct}% ${L('of budget used', 'பயன்படுத்தப்பட்டது')} • ${L('Month:', 'மாதம்:')} ${formatINR(kpis.monthly_expenses)}`}
           icon={TrendingUp}
           tone="blue"
         />
