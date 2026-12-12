@@ -3,6 +3,7 @@ import { createApp } from './app.js';
 import { createFullSnapshot } from './db/database.js';
 
 const PORT = Number(process.env.PORT || 4000);
+const HOST = process.env.HOST || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
 
 async function start() {
   const { app, db } = await createApp();
@@ -24,9 +25,9 @@ async function start() {
     console.warn('Startup auto-backup note:', err.message);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  app.listen(PORT, HOST, () => {
     console.log(
-      `My Dream Home API listening on port ${PORT} (db=${db.isPostgres ? 'PostgreSQL' : 'SQLite'})`
+      `My Dream Home API listening on http://${HOST}:${PORT} (db=${db.isPostgres ? 'PostgreSQL' : 'SQLite'})`
     );
   });
 }
