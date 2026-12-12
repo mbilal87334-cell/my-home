@@ -31,14 +31,43 @@ export function validateFileMagicBytes(buffer, mimeType) {
 }
 
 function cleanEnv(val) {
-  const s = String(val || '').trim();
+  let s = String(val || '').trim();
+  // Strip accidental KEY= prefix (e.g., AWS_ACCESS_KEY_ID=...)
+  if (/^[A-Z][A-Z0-9_]*=/.test(s)) {
+    s = s.slice(s.indexOf('=') + 1).trim();
+  }
+  // Strip surrounding single or double quotes
+  s = s.replace(/^['"]+|['"]+$/g, '').trim();
   return s && s.toLowerCase() !== 'temp' ? s : '';
+}
+
+function cleanEndpointUrl(raw) {
+  let s = cleanEnv(raw);
+  if (!s) return undefined;
+  const match = s.match(/https?:\/\/[^\s'"]+/i);
+  if (match) s = match[0];
+  else if (!/^https?:\/\//i.test(s) && s.includes('.')) s = `https://${s}`;
+  try {
+    new URL(s);
+    return s;
+  } catch {
+    throw new Error(
+      'Invalid S3_ENDPOINT / AWS_ENDPOINT_URL_S3 URL in Render Environment. It must look like https://...'
+    );
+  }
 }
 
 export function createStorageService({ billsDir } = {}) {
   const accessKeyId = cleanEnv(process.env.S3_ACCESS_KEY_ID) || cleanEnv(process.env.AWS_ACCESS_KEY_ID);
   const secretAccessKey = cleanEnv(process.env.S3_SECRET_ACCESS_KEY) || cleanEnv(process.env.AWS_SECRET_ACCESS_KEY);
-  const endpoint = cleanEnv(process.env.S3_ENDPOINT) || cleanEnv(process.env.AWS_ENDPOINT_URL_S3) || undefined;
+  const rawEndpoint = cleanEnv(process.env.S3_ENDPOINT) || cleanEnv(process.env.AWS_ENDPOINT_URL_S3);
+  let endpoint;
+  let endpointError = null;
+  try {
+    endpoint = cleanEndpointUrl(rawEndpoint);
+  } catch (err) {
+    endpointError = err.message;
+  }
   const region = cleanEnv(process.env.S3_REGION) || cleanEnv(process.env.AWS_REGION) || 'auto';
   const isNeonStorage = Boolean(cleanEnv(process.env.AWS_ENDPOINT_URL_S3) || (endpoint && endpoint.includes('neon')));
   const bucket = cleanEnv(process.env.S3_BUCKET) || (isNeonStorage ? 'uploads' : '');
@@ -49,7 +78,7 @@ export function createStorageService({ billsDir } = {}) {
     (process.env.CLOUDINARY_CLOUD_NAME && process.env.CLOUDINARY_API_KEY ? 'cloudinary' : 'local');
 
   let s3Client = null;
-  if (provider === 's3') {
+  if (provider === 's3' && !endpointError && endpoint) {
     s3Client = new S3Client({
       region,
       endpoint,
@@ -62,6 +91,7 @@ export function createStorageService({ billsDir } = {}) {
   }
 
   const assertS3Configured = () => {
+    if (endpointError) throw new Error(endpointError);
     const missing = [];
     if (!bucket) missing.push('S3_BUCKET (set to uploads for Neon)');
     if (!endpoint) missing.push('AWS_ENDPOINT_URL_S3 or S3_ENDPOINT');

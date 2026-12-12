@@ -186,13 +186,22 @@ export default function Expenses({
       const savedExpense = res.expense;
 
       if (billFile && savedExpense?.id) {
-        const fd = new FormData();
-        fd.append('file', billFile);
-        fd.append('expense_id', String(savedExpense.id));
-        fd.append('bill_type', billType);
-        fd.append('bill_number', form.bill_number || '');
-        fd.append('bill_date', form.expense_date || '');
-        await api.uploadBill(fd);
+        try {
+          const fd = new FormData();
+          fd.append('file', billFile);
+          fd.append('expense_id', String(savedExpense.id));
+          fd.append('bill_type', billType);
+          fd.append('bill_number', form.bill_number || '');
+          fd.append('bill_date', form.expense_date || '');
+          await api.uploadBill(fd);
+        } catch (billErr) {
+          // Switch modal into edit mode for the already-saved expense so retrying does not duplicate it
+          setEditingItem(savedExpense);
+          await loadExpenses();
+          await onDataChanged?.();
+          setErrorMsg(`Expense saved (#${savedExpense.id}), but bill upload failed: ${billErr.message}`);
+          return;
+        }
       }
 
       setModalOpen(false);
