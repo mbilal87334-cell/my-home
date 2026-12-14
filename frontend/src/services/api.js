@@ -50,15 +50,31 @@ export function getAuthHeaders(includeProject = true) {
 async function request(path, options = {}) {
   const isFormData = options.body instanceof FormData;
   const includeProject = !path.startsWith('/auth') && !path.startsWith('/projects') && !path.startsWith('/users');
-  const res = await fetch(`${API_BASE}${path}`, {
-    ...options,
-    credentials: 'include',
-    headers: {
-      ...getAuthHeaders(includeProject),
-      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-      ...(options.headers || {}),
-    },
-  });
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 25000);
+  let res;
+  try {
+    res = await fetch(`${API_BASE}${path}`, {
+      ...options,
+      cache: 'no-store',
+      signal: options.signal || controller.signal,
+      credentials: 'include',
+      headers: {
+        ...getAuthHeaders(includeProject),
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+        ...(options.headers || {}),
+      },
+    });
+  } catch (fetchErr) {
+    clearTimeout(timer);
+    throw new Error(
+      fetchErr?.name === 'AbortError'
+        ? 'Server request timed out. Please retry.'
+        : fetchErr?.message || 'Network error connecting to API.'
+    );
+  } finally {
+    clearTimeout(timer);
+  }
 
   const contentType = res.headers.get('content-type') || '';
   const data = contentType.includes('application/json') ? await res.json() : null;
@@ -68,6 +84,9 @@ async function request(path, options = {}) {
     err.status = res.status;
     err.data = data;
     throw err;
+  }
+  if (data === null) {
+    throw new Error(`Unexpected response from server for ${path} (expected JSON).`);
   }
   return data;
 }

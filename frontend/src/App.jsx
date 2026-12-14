@@ -212,6 +212,7 @@ export default function App() {
   const [floors, setFloors] = useState([]);
   const [openAddExpenseSignal, setOpenAddExpenseSignal] = useState(false);
   const [quickProjectModalOpen, setQuickProjectModalOpen] = useState(false);
+  const [coreLoading, setCoreLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
@@ -329,6 +330,7 @@ export default function App() {
 
   const refreshCore = useCallback(async () => {
     if (!user) return;
+    setCoreLoading(true);
     try {
       setLoadError('');
       const list = await loadPortfolio();
@@ -347,11 +349,31 @@ export default function App() {
         setActiveProjectIdState(targetId);
       }
 
-      const [dashOutcome, catOutcome, anaOutcome, notifOutcome] = await Promise.allSettled([
-        api.getDashboard(selectedMonth),
-        api.getCategories(),
-        api.getAnalytics(),
-        api.getNotifications(),
+      const dashReq = api.getDashboard(selectedMonth).then((res) => {
+        if (res && res.project) setDashboard(res);
+        return res;
+      });
+      const catReq = api.getCategories().then((res) => {
+        if (res) {
+          setCategories(res.categories || []);
+          setFloors(res.floors || []);
+        }
+        return res;
+      });
+      const anaReq = api.getAnalytics().then((res) => {
+        if (res) setAnalytics(res);
+        return res;
+      });
+      const notifReq = api.getNotifications().then((res) => {
+        setUnreadCount(res?.unread_count || 0);
+        return res;
+      });
+
+      const [dashOutcome, catOutcome, anaOutcome] = await Promise.allSettled([
+        dashReq,
+        catReq,
+        anaReq,
+        notifReq,
       ]);
 
       const unauthErr = [dashOutcome, catOutcome, anaOutcome].find(
@@ -370,16 +392,9 @@ export default function App() {
 
       const dashRes = dashOutcome.status === 'fulfilled' ? dashOutcome.value : null;
       const catRes = catOutcome.status === 'fulfilled' ? catOutcome.value : null;
-      const anaRes = anaOutcome.status === 'fulfilled' ? anaOutcome.value : null;
-      const notifRes = notifOutcome.status === 'fulfilled' ? notifOutcome.value : { unread_count: 0 };
-
-      if (dashRes) setDashboard(dashRes);
-      if (catRes || dashRes) {
-        setCategories(catRes?.categories || []);
-        setFloors(catRes?.floors || dashRes?.floors || []);
+      if (dashRes && !catRes?.floors) {
+        setFloors(dashRes.floors || []);
       }
-      if (anaRes) setAnalytics(anaRes);
-      setUnreadCount(notifRes?.unread_count || 0);
     } catch (err) {
       if (err.status === 401) {
         setUser(null);
@@ -387,6 +402,8 @@ export default function App() {
       } else {
         setLoadError(err.message || 'Unable to connect to backend API.');
       }
+    } finally {
+      setCoreLoading(false);
     }
   }, [selectedMonth, user, loadPortfolio]);
 
@@ -586,6 +603,7 @@ export default function App() {
           dashboard={dashboard}
           analytics={analytics}
           lang={lang}
+          loading={coreLoading}
           onNavigate={navigateAdminTab}
           onAddExpense={handleQuickAddExpense}
           onRefresh={refreshCore}
@@ -599,6 +617,8 @@ export default function App() {
           key={`floors-${activeProjectId}`}
           dashboard={dashboard}
           lang={lang}
+          loading={coreLoading}
+          onRetry={refreshCore}
           onSelectFloorExpenses={(fid) => {
             if (user?.role === 'ENGINEER') {
               navigateAdminTab('design3d');
@@ -615,6 +635,8 @@ export default function App() {
           key={`3d-${activeProjectId}`}
           dashboard={dashboard}
           lang={lang}
+          loading={coreLoading}
+          onRetry={refreshCore}
           onSelectFloor={(fid) => {
             if (user?.role === 'ENGINEER') {
               navigateAdminTab('dailyReports');

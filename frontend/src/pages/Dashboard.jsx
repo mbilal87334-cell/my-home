@@ -32,6 +32,7 @@ export default function Dashboard({
   dashboard,
   analytics,
   lang,
+  loading = false,
   onNavigate,
   onAddExpense,
   onRefresh,
@@ -46,8 +47,17 @@ export default function Dashboard({
   if (!dashboard) {
     return (
       <div className="space-y-4">
-        <div className="erp-card p-6 sm:p-8 text-center text-sm text-[#6E6E73]">
-          {L('Loading house construction dashboard...', 'வீடு கட்டுமான முகப்பு ஏற்றப்படுகிறது...')}
+        <div className="erp-card p-6 sm:p-8 text-center space-y-3">
+          <p className="text-sm font-medium text-[#5A657D]">
+            {loading
+              ? L('Loading house construction dashboard...', 'வீடு கட்டுமான முகப்பு ஏற்றப்படுகிறது...')
+              : L('Dashboard data did not arrive yet.', 'டாஷ்போர்ட் விவரங்கள் இன்னும் கிடைக்கவில்லை.')}
+          </p>
+          {!loading && onRefresh && (
+            <Button size="sm" onClick={onRefresh}>
+              Retry Loading Dashboard
+            </Button>
+          )}
         </div>
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {[1, 2, 3].map((k) => (

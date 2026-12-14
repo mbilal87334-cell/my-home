@@ -47,7 +47,7 @@ function getFloorVisualMeta(fl, idx) {
   return found || FLOOR_ARCHITECT_META[Math.min(idx + 1, FLOOR_ARCHITECT_META.length - 1)];
 }
 
-export default function Home3DViewer({ dashboard, lang, onSelectFloor }) {
+export default function Home3DViewer({ dashboard, lang, loading = false, onRetry, onSelectFloor }) {
   const L = useLabel(lang);
   const floors = dashboard?.floor_breakdown || [];
   const project = dashboard?.project;
@@ -86,8 +86,17 @@ export default function Home3DViewer({ dashboard, lang, onSelectFloor }) {
 
   if (!dashboard) {
     return (
-      <div className="erp-card p-10 text-center text-sm text-[#5A657D]">
-        {L('Loading 3D Architectural Home Viewer...', '3D வீடு வடிவமைப்பு ஏற்றப்படுகிறது...')}
+      <div className="erp-card p-10 text-center space-y-3">
+        <p className="text-sm text-[#5A657D]">
+          {loading
+            ? L('Loading 3D Architectural Home Viewer...', '3D வீடு வடிவமைப்பு ஏற்றப்படுகிறது...')
+            : L('3D floor metrics unavailable.', '3D விவரங்கள் கிடைக்கவில்லை.')}
+        </p>
+        {!loading && onRetry && (
+          <Button size="sm" onClick={onRetry}>
+            Retry Loading 3D Viewer
+          </Button>
+        )}
       </div>
     );
   }
