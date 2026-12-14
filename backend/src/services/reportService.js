@@ -31,7 +31,41 @@ export async function buildReportData(
       floorCond = ' AND e.floor_id = $2';
       params.push(floorFilter);
     }
-    const expenses = await db.all(
+    if (type === 'operations') {
+    const [daily_reports, tasks, inspections] = await Promise.all([
+      db.all(
+        `SELECT r.*, f.name_en AS floor_name_en FROM daily_site_reports r LEFT JOIN floors f ON f.id = r.floor_id WHERE r.project_id = $1 AND r.is_deleted = FALSE ORDER BY r.report_date DESC LIMIT 100`,
+        [pid]
+      ),
+      db.all(
+        `SELECT t.*, f.name_en AS floor_name_en FROM project_tasks t LEFT JOIN floors f ON f.id = t.floor_id WHERE t.project_id = $1 AND t.is_deleted = FALSE ORDER BY t.due_date ASC`,
+        [pid]
+      ),
+      db.all(
+        `SELECT q.*, f.name_en AS floor_name_en FROM quality_inspections q LEFT JOIN floors f ON f.id = q.floor_id WHERE q.project_id = $1 AND q.is_deleted = FALSE ORDER BY q.inspection_date DESC LIMIT 100`,
+        [pid]
+      ),
+    ]);
+    return {
+      report_type: 'operations',
+      title: 'Site Operations, Timeline & Safety Report',
+      title_ta: 'தினசரி தளம், கால அட்டவணை & பாதுகாப்பு அறிக்கை',
+      daily_reports,
+      tasks,
+      inspections,
+      stages: summary.stages,
+      summary_totals: {
+        daily_report_count: daily_reports.length,
+        task_count: tasks.length,
+        completed_tasks_count: tasks.filter((t) => t.status === 'Completed').length,
+        inspection_count: inspections.length,
+        passed_inspections_count: inspections.filter((i) => i.overall_status === 'Pass').length,
+      },
+      project: summary.project,
+    };
+  }
+
+  const expenses = await db.all(
       `SELECT e.*, c.name_en AS category_name_en, c.name_ta AS category_name_ta,
               f.name_en AS floor_name_en, f.name_ta AS floor_name_ta
        FROM expenses e
@@ -244,6 +278,40 @@ export async function buildReportData(
     };
   }
 
+  if (type === 'operations') {
+    const [daily_reports, tasks, inspections] = await Promise.all([
+      db.all(
+        `SELECT r.*, f.name_en AS floor_name_en FROM daily_site_reports r LEFT JOIN floors f ON f.id = r.floor_id WHERE r.project_id = $1 AND r.is_deleted = FALSE ORDER BY r.report_date DESC LIMIT 100`,
+        [pid]
+      ),
+      db.all(
+        `SELECT t.*, f.name_en AS floor_name_en FROM project_tasks t LEFT JOIN floors f ON f.id = t.floor_id WHERE t.project_id = $1 AND t.is_deleted = FALSE ORDER BY t.due_date ASC`,
+        [pid]
+      ),
+      db.all(
+        `SELECT q.*, f.name_en AS floor_name_en FROM quality_inspections q LEFT JOIN floors f ON f.id = q.floor_id WHERE q.project_id = $1 AND q.is_deleted = FALSE ORDER BY q.inspection_date DESC LIMIT 100`,
+        [pid]
+      ),
+    ]);
+    return {
+      report_type: 'operations',
+      title: 'Site Operations, Timeline & Safety Report',
+      title_ta: 'தினசரி தளம், கால அட்டவணை & பாதுகாப்பு அறிக்கை',
+      daily_reports,
+      tasks,
+      inspections,
+      stages: summary.stages,
+      summary_totals: {
+        daily_report_count: daily_reports.length,
+        task_count: tasks.length,
+        completed_tasks_count: tasks.filter((t) => t.status === 'Completed').length,
+        inspection_count: inspections.length,
+        passed_inspections_count: inspections.filter((i) => i.overall_status === 'Pass').length,
+      },
+      project: summary.project,
+    };
+  }
+
   const expenses = await db.all(
     `SELECT e.*, c.name_en AS category_name_en, c.name_ta AS category_name_ta,
             c.is_land_cost, f.name_en AS floor_name_en
@@ -267,16 +335,34 @@ export async function buildReportData(
     s.pending_amount = round2(s.pending_amount + Number(r.pending_amount));
   }
 
+  const [daily_reports, tasks, inspections] = await Promise.all([
+    db.all(
+      `SELECT r.*, f.name_en AS floor_name_en FROM daily_site_reports r LEFT JOIN floors f ON f.id = r.floor_id WHERE r.project_id = $1 AND r.is_deleted = FALSE ORDER BY r.report_date DESC LIMIT 50`,
+      [pid]
+    ),
+    db.all(
+      `SELECT t.*, f.name_en AS floor_name_en FROM project_tasks t LEFT JOIN floors f ON f.id = t.floor_id WHERE t.project_id = $1 AND t.is_deleted = FALSE ORDER BY t.due_date ASC`,
+      [pid]
+    ),
+    db.all(
+      `SELECT q.*, f.name_en AS floor_name_en FROM quality_inspections q LEFT JOIN floors f ON f.id = q.floor_id WHERE q.project_id = $1 AND q.is_deleted = FALSE ORDER BY q.inspection_date DESC LIMIT 50`,
+      [pid]
+    ),
+  ]);
+
   return {
     report_type: 'complete',
-    title: 'Complete Construction Expense Report',
-    title_ta: 'முழு கட்டுமான செலவு அறிக்கை',
+    title: 'Complete Construction Expense & Operations Report',
+    title_ta: 'முழு கட்டுமான செலவு & தளம் அறிக்கை',
     kpis: summary.kpis,
     floors: summary.floor_breakdown,
     expenses,
     suppliers: Array.from(supMap.values()).sort((a, b) => b.total_amount - a.total_amount),
     workers,
     stages: summary.stages,
+    daily_reports,
+    tasks,
+    inspections,
     project: summary.project,
   };
 }
@@ -415,6 +501,53 @@ export async function generateExcelReport(report) {
     });
   }
 
+  if (Array.isArray(report.tasks) && report.tasks.length > 0) {
+    const taskSheet = wb.addWorksheet('Timeline Tasks');
+    taskSheet.columns = [
+      { header: 'Title', key: 'title', width: 32 },
+      { header: 'Floor', key: 'floor_name_en', width: 20 },
+      { header: 'Priority', key: 'priority', width: 12 },
+      { header: 'Status', key: 'status', width: 14 },
+      { header: 'Start Date', key: 'start_date', width: 14 },
+      { header: 'Due Date', key: 'due_date', width: 14 },
+      { header: 'Progress %', key: 'progress_pct', width: 12 },
+    ];
+    taskSheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    taskSheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B162C' } };
+    report.tasks.forEach((t) => taskSheet.addRow(t));
+  }
+
+  if (Array.isArray(report.inspections) && report.inspections.length > 0) {
+    const insSheet = wb.addWorksheet('Quality & Safety');
+    insSheet.columns = [
+      { header: 'Date', key: 'inspection_date', width: 14 },
+      { header: 'Category', key: 'category', width: 14 },
+      { header: 'Checklist Title', key: 'checklist_title', width: 32 },
+      { header: 'Floor', key: 'floor_name_en', width: 20 },
+      { header: 'Passed', key: 'passed_count', width: 10 },
+      { header: 'Total', key: 'total_count', width: 10 },
+      { header: 'Status', key: 'overall_status', width: 14 },
+    ];
+    insSheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    insSheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B162C' } };
+    report.inspections.forEach((q) => insSheet.addRow(q));
+  }
+
+  if (Array.isArray(report.daily_reports) && report.daily_reports.length > 0) {
+    const drSheet = wb.addWorksheet('Daily Site Reports');
+    drSheet.columns = [
+      { header: 'Date', key: 'report_date', width: 14 },
+      { header: 'Floor', key: 'floor_name_en', width: 20 },
+      { header: 'Weather', key: 'weather', width: 12 },
+      { header: 'Workers', key: 'workers_present_count', width: 10 },
+      { header: 'Safety', key: 'safety_status', width: 12 },
+      { header: 'Work Summary', key: 'work_summary', width: 42 },
+    ];
+    drSheet.getRow(1).font = { bold: true, color: { argb: 'FFFFFFFF' } };
+    drSheet.getRow(1).fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF0B162C' } };
+    report.daily_reports.forEach((d) => drSheet.addRow(d));
+  }
+
   return wb.xlsx.writeBuffer();
 }
 
@@ -517,15 +650,58 @@ export function generatePdfReportBuffer(report) {
 
     if (Array.isArray(report.workers)) {
       doc.moveDown(0.8);
-      doc.fontSize(11).text(`Labour Ledger (${report.workers.length})`);
+      doc.fontSize(11).fillColor('#0B162C').text(`Labour Ledger (${report.workers.length})`);
       doc.moveDown(0.3);
       for (const w of report.workers) {
         if (doc.y > 750) doc.addPage();
         doc
           .fontSize(8.5)
+          .fillColor('#2C2C2E')
           .text(
             `${w.name} (${w.work_type}) — Days: ${w.total_days} | Earned: ${formatINRPlain(w.total_earned)} | Paid: ${formatINRPlain(w.total_paid)} | Pending: ${formatINRPlain(w.pending_balance)}`
           );
+        doc.moveDown(0.2);
+      }
+    }
+
+    if (Array.isArray(report.tasks) && report.tasks.length > 0) {
+      doc.moveDown(0.8);
+      doc.fontSize(11).fillColor('#0B162C').text(`Timeline Tasks (${report.tasks.length})`);
+      doc.moveDown(0.3);
+      for (const t of report.tasks) {
+        if (doc.y > 750) doc.addPage();
+        doc
+          .fontSize(8.3)
+          .fillColor('#2C2C2E')
+          .text(`${t.due_date} | [${t.status}] ${t.title} (${t.progress_pct}%)${t.floor_name_en ? ` — ${t.floor_name_en}` : ''}`);
+        doc.moveDown(0.2);
+      }
+    }
+
+    if (Array.isArray(report.inspections) && report.inspections.length > 0) {
+      doc.moveDown(0.8);
+      doc.fontSize(11).fillColor('#0B162C').text(`Quality & Safety Checklists (${report.inspections.length})`);
+      doc.moveDown(0.3);
+      for (const q of report.inspections) {
+        if (doc.y > 750) doc.addPage();
+        doc
+          .fontSize(8.3)
+          .fillColor('#2C2C2E')
+          .text(`${q.inspection_date} | ${q.category}: ${q.checklist_title} — ${q.overall_status} (${q.passed_count}/${q.total_count})`);
+        doc.moveDown(0.2);
+      }
+    }
+
+    if (Array.isArray(report.daily_reports) && report.daily_reports.length > 0) {
+      doc.moveDown(0.8);
+      doc.fontSize(11).fillColor('#0B162C').text(`Daily Site Reports (${report.daily_reports.length})`);
+      doc.moveDown(0.3);
+      for (const d of report.daily_reports.slice(0, 25)) {
+        if (doc.y > 750) doc.addPage();
+        doc
+          .fontSize(8.3)
+          .fillColor('#2C2C2E')
+          .text(`${d.report_date} | Workers: ${d.workers_present_count} | ${d.safety_status} — ${d.work_summary}`);
         doc.moveDown(0.2);
       }
     }

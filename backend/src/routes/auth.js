@@ -104,14 +104,30 @@ export function createAuthRouter(db) {
       }
 
       const normalizedRole = normalizeRole(user.role);
-      if (portal === 'admin' && normalizedRole === 'HOUSE_OWNER') {
+      if (portal === 'admin' && !['SUPER_ADMIN', 'PROJECT_ADMIN'].includes(normalizedRole)) {
+        const targetHint =
+          normalizedRole === 'HOUSE_OWNER'
+            ? '/owner/login'
+            : normalizedRole === 'ENGINEER'
+            ? '/engineer/login'
+            : '/accountant/login';
         return res.status(403).json({
-          error: 'House Owner accounts must sign in using the User / House Owner Login (/owner).',
+          error: `${normalizedRole.replace('_', ' ')} accounts must sign in using ${targetHint}.`,
         });
       }
-      if (portal === 'owner' && (normalizedRole === 'SUPER_ADMIN' || normalizedRole === 'PROJECT_ADMIN')) {
+      if (portal === 'owner' && normalizedRole !== 'HOUSE_OWNER') {
         return res.status(403).json({
-          error: 'Admin accounts must sign in using the Admin Login (/admin).',
+          error: 'Only House Owner accounts can sign in at /owner/login.',
+        });
+      }
+      if (portal === 'engineer' && normalizedRole !== 'ENGINEER') {
+        return res.status(403).json({
+          error: 'Only Site Engineer accounts can sign in at /engineer/login.',
+        });
+      }
+      if (portal === 'accountant' && normalizedRole !== 'ACCOUNTANT') {
+        return res.status(403).json({
+          error: 'Only Accountant accounts can sign in at /accountant/login.',
         });
       }
 

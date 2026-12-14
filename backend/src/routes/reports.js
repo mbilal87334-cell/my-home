@@ -1,5 +1,5 @@
 import { Router } from 'express';
-import { requireAdminPortal } from '../middleware/auth.js';
+import { requireFinanceAccess } from '../middleware/auth.js';
 import { buildReportData, generateExcelReport, generatePdfReportBuffer } from '../services/reportService.js';
 
 function slugifyName(name) {
@@ -36,7 +36,7 @@ export function createReportsRouter(db) {
     }
   });
 
-  router.get('/export/excel', requireAdminPortal, async (req, res) => {
+  router.get('/export/excel', requireFinanceAccess, async (req, res) => {
     try {
       const { type = 'complete', date, month, floor_id } = req.query;
       const report = await buildReportData(db, { projectId: req.projectId, type, date, month, floor_id });

@@ -139,6 +139,9 @@ export default function Bills({ lang, onDataChanged }) {
           { id: 'bill_photo', label: 'Bill Photos' },
           { id: 'pdf_invoice', label: 'PDF Invoices' },
           { id: 'payment_screenshot', label: 'Payment Screenshots' },
+          { id: 'blueprint', label: 'Blueprints & 3D' },
+          { id: 'contract', label: 'Contracts' },
+          { id: 'permit_approval', label: 'Permits & Approvals' },
         ].map((t) => (
           <Button
             key={t.id}
@@ -269,6 +272,10 @@ export default function Bills({ lang, onDataChanged }) {
                 <option value="bill_photo">Bill Photo</option>
                 <option value="pdf_invoice">PDF Invoice</option>
                 <option value="payment_screenshot">Payment Screenshot</option>
+                <option value="blueprint">Architectural Blueprint / 3D Drawing</option>
+                <option value="contract">Contractor Agreement / Contract</option>
+                <option value="permit_approval">Government Permit / Plan Approval</option>
+                <option value="other">Other Document</option>
               </select>
             </FormField>
             <FormField label="Link to Expense">

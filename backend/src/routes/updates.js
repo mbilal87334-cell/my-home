@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import multer from 'multer';
 import { notifyProjectOwners, writeAuditLog } from '../db/database.js';
-import { requireAdminPortal } from '../middleware/auth.js';
+import { requireEngineeringAccess } from '../middleware/auth.js';
 import { getProjectFloorOrThrow } from '../middleware/projectContext.js';
 import { createStorageService, validateFileMagicBytes } from '../services/storageService.js';
 
@@ -36,7 +36,7 @@ export function createUpdatesRouter(db, billsDir) {
     res.json({ updates });
   });
 
-  router.post('/', requireAdminPortal, upload.single('photo'), async (req, res) => {
+  router.post('/', requireEngineeringAccess, upload.single('photo'), async (req, res) => {
     try {
       const pid = req.projectId;
       const {
@@ -163,7 +163,7 @@ export function createUpdatesRouter(db, billsDir) {
     }
   });
 
-  router.delete('/:id', requireAdminPortal, async (req, res) => {
+  router.delete('/:id', requireEngineeringAccess, async (req, res) => {
     const id = Number(req.params.id);
     const existing = await db.get(
       'SELECT * FROM project_updates WHERE id = $1 AND project_id = $2 AND is_deleted = FALSE',

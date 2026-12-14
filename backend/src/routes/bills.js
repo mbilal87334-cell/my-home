@@ -105,8 +105,21 @@ export function createBillsRouter(db, billsDir) {
 
       const paymentId = req.body.payment_id ? Number(req.body.payment_id) : null;
       const labourTxId = req.body.labour_transaction_id ? Number(req.body.labour_transaction_id) : null;
-      const billType =
-        req.body.bill_type || (req.file.mimetype === 'application/pdf' ? 'pdf_invoice' : 'bill_photo');
+      const allowedTypes = [
+        'bill_photo',
+        'pdf_invoice',
+        'payment_screenshot',
+        'blueprint',
+        'contract',
+        'permit_approval',
+        'other',
+      ];
+      const requestedType = req.body.bill_type
+        ? String(req.body.bill_type).trim()
+        : req.file.mimetype === 'application/pdf'
+        ? 'pdf_invoice'
+        : 'bill_photo';
+      const billType = allowedTypes.includes(requestedType) ? requestedType : 'other';
 
       const ins = await db.run(
         `INSERT INTO bills_attachments (

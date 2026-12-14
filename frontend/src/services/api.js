@@ -259,4 +259,44 @@ export const api = {
   getNotifications: () => request('/notifications'),
   markNotificationRead: (id) => request(`/notifications/${id}/read`, { method: 'PATCH' }),
   markAllNotificationsRead: () => request('/notifications/read-all', { method: 'POST' }),
+
+  // Daily Construction Site Reports
+  getDailyReports: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    ).toString();
+    return request(`/daily-reports${qs ? `?${qs}` : ''}`);
+  },
+  createDailyReport: (formData) => request('/daily-reports', { method: 'POST', body: formData }),
+  deleteDailyReport: (id) => request(`/daily-reports/${id}`, { method: 'DELETE' }),
+
+  // Project Timeline & Tasks
+  getTasks: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    ).toString();
+    return request(`/tasks${qs ? `?${qs}` : ''}`);
+  },
+  createTask: (payload) => request('/tasks', { method: 'POST', body: JSON.stringify(payload) }),
+  updateTask: (id, payload) => request(`/tasks/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteTask: (id) => request(`/tasks/${id}`, { method: 'DELETE' }),
+
+  // Quality Inspection & Safety Checklists
+  getInspectionTemplates: () => request('/inspections/templates'),
+  getInspections: () => request('/inspections'),
+  createInspection: (formData) => request('/inspections', { method: 'POST', body: formData }),
+  deleteInspection: (id) => request(`/inspections/${id}`, { method: 'DELETE' }),
+
+  // WhatsApp Notifications
+  getWhatsappCenter: () => request('/whatsapp'),
+  updateWhatsappSettings: (payload) =>
+    request('/whatsapp/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+  sendWhatsappMessage: (payload) =>
+    request('/whatsapp/send', { method: 'POST', body: JSON.stringify(payload) }),
+
+  // AI Construction Assistant (Database-Grounded)
+  getAssistantHistory: () => request('/assistant/history'),
+  askAssistant: (question) =>
+    request('/assistant/ask', { method: 'POST', body: JSON.stringify({ question }) }),
+  clearAssistantHistory: () => request('/assistant/history', { method: 'DELETE' }),
 };

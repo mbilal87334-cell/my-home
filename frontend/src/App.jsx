@@ -22,6 +22,12 @@ import Analytics from './pages/Analytics';
 import Advisor from './pages/Advisor';
 import Reports from './pages/Reports';
 import SettingsBackups from './pages/SettingsBackups';
+import Home3DViewer from './pages/Home3DViewer';
+import DailyReports from './pages/DailyReports';
+import TimelineTasks from './pages/TimelineTasks';
+import Inspections from './pages/Inspections';
+import WhatsappCenter from './pages/WhatsappCenter';
+import AiAssistant from './pages/AiAssistant';
 import { api, getActiveProjectId, setActiveProjectId, setAuthToken } from './services/api';
 import { currentMonthISO } from './utils/format';
 
@@ -31,6 +37,7 @@ const ADMIN_TABS = new Set([
   'users',
   'dashboard',
   'floors',
+  'design3d',
   'expenses',
   'bills',
   'inventory',
@@ -41,6 +48,49 @@ const ADMIN_TABS = new Set([
   'analytics',
   'advisor',
   'updates',
+  'dailyReports',
+  'tasks',
+  'inspections',
+  'whatsapp',
+  'assistant',
+  'reports',
+  'settings',
+]);
+
+const ENGINEER_TABS = new Set([
+  'projects',
+  'dashboard',
+  'floors',
+  'design3d',
+  'updates',
+  'dailyReports',
+  'tasks',
+  'inspections',
+  'inventory',
+  'labour',
+  'bills',
+  'analytics',
+  'whatsapp',
+  'assistant',
+  'reports',
+  'settings',
+]);
+
+const ACCOUNTANT_TABS = new Set([
+  'projects',
+  'dashboard',
+  'floors',
+  'design3d',
+  'expenses',
+  'bills',
+  'budget',
+  'payments',
+  'labour',
+  'suppliers',
+  'analytics',
+  'advisor',
+  'whatsapp',
+  'assistant',
   'reports',
   'settings',
 ]);
@@ -48,12 +98,35 @@ const ADMIN_TABS = new Set([
 const OWNER_TABS = new Set([
   'home',
   'progress',
+  'design3d',
   'gallery',
   'payments',
+  'assistant',
   'updates',
   'reports',
   'profile',
 ]);
+
+function getPortalForRole(role) {
+  if (role === 'HOUSE_OWNER' || role === 'viewer') return 'owner';
+  if (role === 'ENGINEER') return 'engineer';
+  if (role === 'ACCOUNTANT') return 'accountant';
+  return 'admin';
+}
+
+function getAllowedTabsForRole(role) {
+  if (role === 'HOUSE_OWNER' || role === 'viewer') return OWNER_TABS;
+  if (role === 'ENGINEER') return ENGINEER_TABS;
+  if (role === 'ACCOUNTANT') return ACCOUNTANT_TABS;
+  return ADMIN_TABS;
+}
+
+function sanitizeTabForRole(role, tab) {
+  const allowed = getAllowedTabsForRole(role);
+  if (role !== 'SUPER_ADMIN' && role !== 'admin' && tab === 'users') return 'dashboard';
+  if (allowed.has(tab)) return tab;
+  return getPortalForRole(role) === 'owner' ? 'home' : 'dashboard';
+}
 
 function parseRoute(pathname = '/') {
   try {
@@ -61,6 +134,14 @@ function parseRoute(pathname = '/') {
     if (parts[0] === 'owner') {
       const tab = OWNER_TABS.has(parts[1]) ? parts[1] : 'home';
       return { portal: 'owner', adminTab: 'dashboard', ownerTab: tab };
+    }
+    if (parts[0] === 'engineer') {
+      const tab = ENGINEER_TABS.has(parts[1]) ? parts[1] : 'dashboard';
+      return { portal: 'engineer', adminTab: tab, ownerTab: 'home' };
+    }
+    if (parts[0] === 'accountant') {
+      const tab = ACCOUNTANT_TABS.has(parts[1]) ? parts[1] : 'dashboard';
+      return { portal: 'accountant', adminTab: tab, ownerTab: 'home' };
     }
     if (parts[0] === 'admin') {
       const tab = ADMIN_TABS.has(parts[1]) ? parts[1] : 'dashboard';
@@ -74,12 +155,19 @@ function parseRoute(pathname = '/') {
 
 function buildRoutePath(portal, tab) {
   if (portal === 'gateway') return '/';
-  if (tab === 'login') return portal === 'owner' ? '/owner/login' : '/admin/login';
+  if (tab === 'login') {
+    if (portal === 'owner') return '/owner/login';
+    if (portal === 'engineer') return '/engineer/login';
+    if (portal === 'accountant') return '/accountant/login';
+    return '/admin/login';
+  }
   if (portal === 'owner') {
     const clean = OWNER_TABS.has(tab) ? tab : 'home';
     return `/owner/${clean}`;
   }
   const clean = ADMIN_TABS.has(tab) ? tab : 'dashboard';
+  if (portal === 'engineer') return `/engineer/${clean}`;
+  if (portal === 'accountant') return `/accountant/${clean}`;
   return `/admin/${clean}`;
 }
 
@@ -151,28 +239,28 @@ export default function App() {
 
   const isOwnerRole = user?.role === 'HOUSE_OWNER' || user?.role === 'viewer';
   const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'admin';
+  const staffPortal = getPortalForRole(user?.role);
 
-  // Enforce strict URL portal separation (/admin/<tab> vs /owner/<tab>) while preserving current tab on refresh
+  // Enforce strict URL portal separation (/admin, /engineer, /accountant, /owner) while preserving current tab on refresh
   useEffect(() => {
     if (!user) return;
     if (isOwnerRole) {
       writeHistory('replace', 'owner', ownerTab, activeProjectId);
     } else {
-      const cleanTab = activeTab === 'users' && !isSuperAdmin ? 'dashboard' : activeTab;
+      const cleanTab = sanitizeTabForRole(user?.role, activeTab);
       if (cleanTab !== activeTab) setActiveTab(cleanTab);
-      writeHistory('replace', 'admin', cleanTab, activeProjectId);
+      writeHistory('replace', staffPortal, cleanTab, activeProjectId);
     }
-  }, [user, isOwnerRole, isSuperAdmin]);
+  }, [user, isOwnerRole, isSuperAdmin, staffPortal]);
 
   const navigateAdminTab = useCallback(
     (nextTab, { replace = false, projectIdOverride = null } = {}) => {
-      const cleanTab =
-        ADMIN_TABS.has(nextTab) && (nextTab !== 'users' || isSuperAdmin) ? nextTab : 'dashboard';
+      const cleanTab = sanitizeTabForRole(user?.role, nextTab);
       if (cleanTab !== 'expenses') setFloorFilterForExpenses('');
       setActiveTab(cleanTab);
-      writeHistory(replace ? 'replace' : 'push', 'admin', cleanTab, projectIdOverride ?? activeProjectId);
+      writeHistory(replace ? 'replace' : 'push', staffPortal, cleanTab, projectIdOverride ?? activeProjectId);
     },
-    [isSuperAdmin, activeProjectId]
+    [user?.role, staffPortal, activeProjectId]
   );
 
   const navigateOwnerTab = useCallback(
@@ -212,12 +300,13 @@ export default function App() {
             writeHistory('replace', 'owner', targetOwnerTab, getActiveProjectId());
           }
         } else {
-          let targetAdminTab =
-            st?.portal === 'admin' && ADMIN_TABS.has(st?.tab) ? st.tab : parsed.adminTab;
-          if (targetAdminTab === 'users' && !isSuperAdmin) targetAdminTab = 'dashboard';
+          const expectedPortal = getPortalForRole(user?.role);
+          const candidateTab =
+            st?.portal === expectedPortal && ADMIN_TABS.has(st?.tab) ? st.tab : parsed.adminTab;
+          const targetAdminTab = sanitizeTabForRole(user?.role, candidateTab);
           setActiveTab(targetAdminTab);
-          if (parsed.portal !== 'admin') {
-            writeHistory('replace', 'admin', targetAdminTab, getActiveProjectId());
+          if (parsed.portal !== expectedPortal) {
+            writeHistory('replace', expectedPortal, targetAdminTab, getActiveProjectId());
           }
         }
       } else {
@@ -316,14 +405,13 @@ export default function App() {
       if (isOwnerRole) navigateOwnerTab('home', { projectIdOverride: cleanId });
       else navigateAdminTab('dashboard', { projectIdOverride: cleanId });
     } else {
-      const currentPortal = isOwnerRole ? 'owner' : 'admin';
       const currentTab = isOwnerRole ? ownerTab : activeTab;
-      writeHistory('push', currentPortal, currentTab, cleanId);
+      writeHistory('push', staffPortal, currentTab, cleanId);
     }
   };
 
   const handleLogout = async () => {
-    const targetPortal = isOwnerRole ? 'owner' : 'admin';
+    const targetPortal = getPortalForRole(user?.role);
     try {
       await api.logout();
     } finally {
@@ -340,8 +428,8 @@ export default function App() {
 
   if (!authReady) {
     return (
-      <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center text-sm text-[#6E6E73]">
-        Loading Construction ERP Platform...
+      <div className="min-h-screen bg-[#0B162C] flex items-center justify-center text-sm text-[#F3D88B]">
+        Loading Smart Construction Platform...
       </div>
     );
   }
@@ -363,9 +451,11 @@ export default function App() {
           setUser(u);
           setHasUsers(true);
           if (u?.preferred_lang) setLang(u.preferred_lang);
-          const role = u?.role;
-          const nextPortal = role === 'HOUSE_OWNER' || role === 'viewer' ? 'owner' : 'admin';
-          writeHistory('replace', nextPortal, nextPortal === 'owner' ? ownerTab : activeTab, activeProjectId);
+          const nextPortal = getPortalForRole(u?.role);
+          const nextTab =
+            nextPortal === 'owner' ? ownerTab : sanitizeTabForRole(u?.role, activeTab);
+          if (nextPortal !== 'owner' && nextTab !== activeTab) setActiveTab(nextTab);
+          writeHistory('replace', nextPortal, nextTab, activeProjectId);
         }}
       />
     );
@@ -510,10 +600,64 @@ export default function App() {
           dashboard={dashboard}
           lang={lang}
           onSelectFloorExpenses={(fid) => {
-            setFloorFilterForExpenses(String(fid));
-            navigateAdminTab('expenses');
+            if (user?.role === 'ENGINEER') {
+              navigateAdminTab('design3d');
+            } else {
+              setFloorFilterForExpenses(String(fid));
+              navigateAdminTab('expenses');
+            }
           }}
         />
+      )}
+
+      {activeTab === 'design3d' && (
+        <Home3DViewer
+          key={`3d-${activeProjectId}`}
+          dashboard={dashboard}
+          lang={lang}
+          onSelectFloor={(fid) => {
+            if (user?.role === 'ENGINEER') {
+              navigateAdminTab('dailyReports');
+            } else {
+              setFloorFilterForExpenses(String(fid));
+              navigateAdminTab('expenses');
+            }
+          }}
+        />
+      )}
+
+      {activeTab === 'dailyReports' && (
+        <DailyReports
+          key={`dr-${activeProjectId}`}
+          floors={floors}
+          lang={lang}
+          readOnly={user?.role === 'ACCOUNTANT'}
+        />
+      )}
+
+      {activeTab === 'tasks' && (
+        <TimelineTasks
+          key={`tasks-${activeProjectId}`}
+          floors={floors}
+          stages={dashboard?.stages || []}
+          lang={lang}
+          readOnly={user?.role === 'ACCOUNTANT'}
+        />
+      )}
+
+      {activeTab === 'inspections' && (
+        <Inspections
+          key={`insp-${activeProjectId}`}
+          floors={floors}
+          lang={lang}
+          readOnly={user?.role === 'ACCOUNTANT'}
+        />
+      )}
+
+      {activeTab === 'whatsapp' && <WhatsappCenter key={`wa-${activeProjectId}`} lang={lang} />}
+
+      {activeTab === 'assistant' && (
+        <AiAssistant key={`ai-${activeProjectId}`} project={activeProjectObj} lang={lang} />
       )}
 
       {activeTab === 'expenses' && (

@@ -21,36 +21,53 @@ import {
   Menu,
   X,
   LogOut,
+  Box,
+  ClipboardCheck,
+  CalendarClock,
+  FileText,
+  MessageCircle,
+  Bot,
 } from 'lucide-react';
 import { useState } from 'react';
 import { TRANSLATIONS } from '../i18n/translations';
 import { formatINRCompact } from '../utils/format';
 import ProjectSwitcher from './ProjectSwitcher';
 
+const ALL_STAFF = ['SUPER_ADMIN', 'PROJECT_ADMIN', 'ENGINEER', 'ACCOUNTANT'];
+const ADMIN_ONLY = ['SUPER_ADMIN', 'PROJECT_ADMIN'];
+const FINANCE_ROLES = ['SUPER_ADMIN', 'PROJECT_ADMIN', 'ACCOUNTANT'];
+const ENGINEERING_ROLES = ['SUPER_ADMIN', 'PROJECT_ADMIN', 'ENGINEER'];
+
 const PORTFOLIO_NAV = [
-  { id: 'projects', icon: Building2, key: 'projects', superOnly: false },
-  { id: 'overview', icon: Globe2, key: 'overview', superOnly: false },
-  { id: 'users', icon: Users, key: 'users', superOnly: true },
+  { id: 'projects', icon: Building2, key: 'projects', roles: ALL_STAFF },
+  { id: 'overview', icon: Globe2, key: 'overview', roles: ADMIN_ONLY },
+  { id: 'users', icon: Users, key: 'users', roles: ['SUPER_ADMIN'] },
 ];
 
 const HOUSE_NAV_ITEMS = [
-  { id: 'dashboard', icon: LayoutDashboard, key: 'dashboard', shortEn: 'Dashboard', shortTa: 'முகப்பு' },
-  { id: 'floors', icon: Layers, key: 'floors', shortEn: 'Floor-wise', shortTa: 'தளம்' },
-  { id: 'expenses', icon: ReceiptIndianRupee, key: 'expenses', shortEn: 'Expenses', shortTa: 'செலவு' },
-  { id: 'bills', icon: FileImage, key: 'bills', shortEn: 'Bills', shortTa: 'ரசீது' },
-  { id: 'inventory', icon: Boxes, key: 'inventory', shortEn: 'Inventory', shortTa: 'இருப்பு' },
-  { id: 'labour', icon: HardHat, key: 'labour', shortEn: 'Labour', shortTa: 'கூலி' },
-  { id: 'suppliers', icon: Truck, key: 'suppliers', shortEn: 'Suppliers', shortTa: 'சப்ளையர்' },
-  { id: 'budget', icon: PiggyBank, key: 'budget', shortEn: 'Budget', shortTa: 'பட்ஜெட்' },
-  { id: 'payments', icon: CreditCard, key: 'payments', shortEn: 'Payments', shortTa: 'கட்டணம்' },
-  { id: 'analytics', icon: BarChart3, key: 'analytics', shortEn: 'Analytics', shortTa: 'பகுப்பு' },
-  { id: 'advisor', icon: Sparkles, key: 'advisor', shortEn: 'Advisor', shortTa: 'AI' },
-  { id: 'updates', icon: Camera, key: 'updates', shortEn: 'Updates', shortTa: 'புதுப்பு' },
-  { id: 'reports', icon: FileSpreadsheet, key: 'reports', shortEn: 'Reports', shortTa: 'அறிக்கை' },
-  { id: 'settings', icon: Settings, key: 'settings', shortEn: 'Settings', shortTa: 'அமைப்பு' },
-];
+  { id: 'dashboard', icon: LayoutDashboard, key: 'dashboard', shortEn: 'Home', shortTa: 'முகப்பு', group: 'core', roles: ALL_STAFF },
+  { id: 'floors', icon: Layers, key: 'floors', shortEn: 'Floors', shortTa: 'தளம்', group: 'core', roles: ALL_STAFF },
+  { id: 'design3d', icon: Box, key: 'design3d', shortEn: '3D View', shortTa: '3D', group: 'core', roles: ALL_STAFF },
+  { id: 'assistant', icon: Bot, key: 'assistant', shortEn: 'AI Chat', shortTa: 'AI', group: 'core', roles: ALL_STAFF },
 
-const MOBILE_BOTTOM_IDS = ['dashboard', 'floors', 'expenses', 'labour', 'analytics'];
+  { id: 'updates', icon: Camera, key: 'updates', shortEn: 'Updates', shortTa: 'புதுப்பு', group: 'site', roles: ENGINEERING_ROLES },
+  { id: 'dailyReports', icon: FileText, key: 'dailyReports', shortEn: 'Daily', shortTa: 'தினம்', group: 'site', roles: ENGINEERING_ROLES },
+  { id: 'tasks', icon: CalendarClock, key: 'tasks', shortEn: 'Tasks', shortTa: 'பணி', group: 'site', roles: ENGINEERING_ROLES },
+  { id: 'inspections', icon: ClipboardCheck, key: 'inspections', shortEn: 'Safety', shortTa: 'தரம்', group: 'site', roles: ENGINEERING_ROLES },
+  { id: 'inventory', icon: Boxes, key: 'inventory', shortEn: 'Stock', shortTa: 'இருப்பு', group: 'site', roles: ENGINEERING_ROLES },
+
+  { id: 'expenses', icon: ReceiptIndianRupee, key: 'expenses', shortEn: 'Expenses', shortTa: 'செலவு', group: 'finance', roles: FINANCE_ROLES },
+  { id: 'payments', icon: CreditCard, key: 'payments', shortEn: 'Payments', shortTa: 'கட்டணம்', group: 'finance', roles: FINANCE_ROLES },
+  { id: 'bills', icon: FileImage, key: 'bills', shortEn: 'Docs/Bills', shortTa: 'ரசீது', group: 'finance', roles: ALL_STAFF },
+  { id: 'budget', icon: PiggyBank, key: 'budget', shortEn: 'Budget', shortTa: 'பட்ஜெட்', group: 'finance', roles: FINANCE_ROLES },
+  { id: 'labour', icon: HardHat, key: 'labour', shortEn: 'Labour', shortTa: 'கூலி', group: 'finance', roles: ALL_STAFF },
+  { id: 'suppliers', icon: Truck, key: 'suppliers', shortEn: 'Suppliers', shortTa: 'சப்ளையர்', group: 'finance', roles: FINANCE_ROLES },
+  { id: 'analytics', icon: BarChart3, key: 'analytics', shortEn: 'Analytics', shortTa: 'பகுப்பு', group: 'finance', roles: ALL_STAFF },
+  { id: 'advisor', icon: Sparkles, key: 'advisor', shortEn: 'Forecast', shortTa: 'கணிப்பு', group: 'finance', roles: FINANCE_ROLES },
+  { id: 'whatsapp', icon: MessageCircle, key: 'whatsapp', shortEn: 'WhatsApp', shortTa: 'WA', group: 'finance', roles: ALL_STAFF },
+  { id: 'reports', icon: FileSpreadsheet, key: 'reports', shortEn: 'Reports', shortTa: 'அறிக்கை', group: 'finance', roles: ALL_STAFF },
+  { id: 'settings', icon: Settings, key: 'settings', shortEn: 'Settings', shortTa: 'அமைப்பு', group: 'finance', roles: ALL_STAFF },
+];
 
 export default function Layout({
   activeTab,
@@ -68,113 +85,129 @@ export default function Layout({
   children,
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN' || user?.role === 'admin';
-  const visiblePortfolioNav = PORTFOLIO_NAV.filter((item) => !item.superOnly || isSuperAdmin);
+  const role = user?.role || 'PROJECT_ADMIN';
+  const isSuperAdmin = role === 'SUPER_ADMIN' || role === 'admin';
+  const canAddExpense = FINANCE_ROLES.includes(role);
+
+  const visiblePortfolioNav = PORTFOLIO_NAV.filter((item) => item.roles.includes(role));
+  const visibleHouseNav = HOUSE_NAV_ITEMS.filter((item) => item.roles.includes(role));
 
   const getNavLabel = (key) =>
-    lang === 'ta' ? TRANSLATIONS.ta.nav[key] : TRANSLATIONS.en.nav[key];
+    lang === 'ta'
+      ? TRANSLATIONS.ta.nav[key] || key
+      : TRANSLATIONS.en.nav[key] || key;
 
   const getNavSub = (key) => (lang === 'bi' ? TRANSLATIONS.ta.nav[key] : null);
 
-  const mobileBottomItems = MOBILE_BOTTOM_IDS.map((id) => HOUSE_NAV_ITEMS.find((n) => n.id === id)).filter(Boolean);
+  const mobileIds =
+    role === 'ENGINEER'
+      ? ['dashboard', 'design3d', 'dailyReports', 'tasks', 'inspections']
+      : role === 'ACCOUNTANT'
+      ? ['dashboard', 'expenses', 'payments', 'analytics', 'assistant']
+      : ['dashboard', 'design3d', 'expenses', 'tasks', 'assistant'];
+  const mobileBottomItems = mobileIds
+    .map((id) => visibleHouseNav.find((n) => n.id === id))
+    .filter(Boolean);
+
+  const renderSidebarItems = (items, closeOnSelect = false) =>
+    items.map((item) => {
+      const Icon = item.icon;
+      const isActive = activeTab === item.id;
+      const sub = getNavSub(item.key);
+      return (
+        <button
+          key={item.id}
+          type="button"
+          onClick={() => {
+            onTabChange(item.id);
+            if (closeOnSelect) setMobileMenuOpen(false);
+          }}
+          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-all duration-150 ${
+            isActive
+              ? 'bg-[#C8A24D]/18 text-[#F3D88B] border border-[#C8A24D]/35 font-semibold shadow-xs'
+              : 'text-slate-300 hover:bg-white/[0.06] hover:text-white font-medium border border-transparent'
+          }`}
+        >
+          <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#E6C574]' : 'text-slate-400'}`} />
+          <div className="min-w-0">
+            <div className="text-[12.5px] leading-tight truncate">{getNavLabel(item.key)}</div>
+            {sub && (
+              <div className={`text-[10px] truncate ${isActive ? 'text-[#E6C574]/80' : 'text-slate-400/80'}`}>
+                {sub}
+              </div>
+            )}
+          </div>
+        </button>
+      );
+    });
 
   return (
-    <div className="min-h-screen bg-[#F5F5F7] text-[#1D1D1F] flex flex-col lg:flex-row">
-      {/* Desktop Fixed Sidebar (288px) */}
-      <aside className="hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 border-r border-black/[0.07] bg-white/95 backdrop-blur-xl px-4 py-5 z-40">
+    <div className="min-h-screen bg-[#F4F6FA] text-[#0B162C] flex flex-col lg:flex-row">
+      {/* Desktop Luxury Dark Navy Sidebar (288px) */}
+      <aside className="hidden lg:flex lg:w-72 lg:flex-col lg:fixed lg:inset-y-0 bg-gradient-to-b from-[#0B162C] via-[#102040] to-[#081022] text-white border-r border-[#C8A24D]/20 px-4 py-5 z-40">
         <div className="flex items-center gap-3 px-2 mb-4">
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[#1D1D1F] text-white shadow-sm">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#D7B35E] to-[#A67F28] text-[#0B162C] shadow-md">
             <Building2 className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <p className="text-sm font-bold tracking-tight text-[#1D1D1F] truncate">
+            <p className="text-sm font-bold tracking-tight text-white truncate">
               {project?.project_name || 'My Dream Home'}
             </p>
-            <p className="text-[11px] font-medium text-[#6E6E73] truncate tabular-nums">
+            <p className="text-[11px] font-medium text-[#E6C574] truncate tabular-nums">
               {formatINRCompact(project?.total_budget || 6500000)} • {project?.status || 'Started'}
             </p>
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onQuickAddExpense}
-          className="mb-4 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-[#0071E3] px-4 text-sm font-semibold text-white shadow-xs hover:bg-[#0062C4] active:scale-[0.99] transition"
-        >
-          <Plus className="h-4 w-4" />
-          <span>{lang === 'ta' ? 'புதிய செலவு சேர்' : 'Quick Add Expense'}</span>
-        </button>
+        {canAddExpense ? (
+          <button
+            type="button"
+            onClick={onQuickAddExpense}
+            className="mb-4 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D7B35E] to-[#BC9339] px-4 text-xs font-bold text-[#0B162C] shadow-md hover:brightness-105 active:scale-[0.99] transition"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{lang === 'ta' ? 'புதிய செலவு சேர்' : 'Quick Add Expense'}</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => onTabChange('dailyReports')}
+            className="mb-4 flex h-10 w-full items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#D7B35E] to-[#BC9339] px-4 text-xs font-bold text-[#0B162C] shadow-md hover:brightness-105 active:scale-[0.99] transition"
+          >
+            <Plus className="h-4 w-4" />
+            <span>{lang === 'ta' ? 'தினசரி அறிக்கை' : 'New Site Report'}</span>
+          </button>
+        )}
 
-        <nav className="flex-1 space-y-3 overflow-y-auto pr-1">
+        <nav className="flex-1 space-y-4 overflow-y-auto pr-1">
           <div>
-            <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#86868B]">
+            <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#C8A24D]/80">
               Portfolio ({projects.length})
             </p>
+            <div className="space-y-0.5">{renderSidebarItems(visiblePortfolioNav)}</div>
+          </div>
+
+          <div>
+            <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#C8A24D]/80 truncate">
+              Command & Site: {project?.project_code || 'MDH-0001'}
+            </p>
             <div className="space-y-0.5">
-              {visiblePortfolioNav.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                const sub = getNavSub(item.key);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onTabChange(item.id)}
-                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition ${
-                      isActive
-                        ? 'bg-[#1D1D1F] text-white font-semibold shadow-xs'
-                        : 'text-[#424245] hover:bg-[#F5F5F7] font-medium'
-                    }`}
-                  >
-                    <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-white' : 'text-[#6E6E73]'}`} />
-                    <div className="min-w-0">
-                      <div className="text-[13px] leading-tight truncate">{getNavLabel(item.key)}</div>
-                      {sub && (
-                        <div className={`text-[10px] truncate ${isActive ? 'text-white/75' : 'text-[#86868B]'}`}>
-                          {sub}
-                        </div>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
+              {renderSidebarItems(visibleHouseNav.filter((i) => i.group !== 'finance'))}
             </div>
           </div>
 
           <div>
-            <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#86868B] truncate">
-              Active House: {project?.project_code || 'MDH-0001'}
+            <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#C8A24D]/80">
+              Finance, Docs & Reports
             </p>
             <div className="space-y-0.5">
-              {HOUSE_NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const isActive = activeTab === item.id;
-                const sub = getNavSub(item.key);
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => onTabChange(item.id)}
-                    className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition ${
-                      isActive
-                        ? 'bg-[#0071E3]/10 text-[#0071E3] font-semibold'
-                        : 'text-[#424245] hover:bg-[#F5F5F7] font-medium'
-                    }`}
-                  >
-                    <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#0071E3]' : 'text-[#6E6E73]'}`} />
-                    <div className="min-w-0">
-                      <div className="text-[13px] leading-tight truncate">{getNavLabel(item.key)}</div>
-                      {sub && <div className="text-[10px] text-[#86868B] truncate">{sub}</div>}
-                    </div>
-                  </button>
-                );
-              })}
+              {renderSidebarItems(visibleHouseNav.filter((i) => i.group === 'finance'))}
             </div>
           </div>
         </nav>
 
-        <div className="mt-3 pt-3 border-t border-black/[0.06] space-y-2.5">
-          <div className="flex items-center justify-between rounded-xl bg-[#F5F5F7] p-1">
+        <div className="mt-3 pt-3 border-t border-white/10 space-y-2.5">
+          <div className="flex items-center justify-between rounded-xl bg-white/[0.06] p-1">
             {[
               { id: 'en', label: 'EN' },
               { id: 'ta', label: 'தமிழ்' },
@@ -185,7 +218,7 @@ export default function Layout({
                 type="button"
                 onClick={() => onLangChange(opt.id)}
                 className={`flex-1 rounded-lg py-1 text-xs font-medium transition ${
-                  lang === opt.id ? 'bg-white text-[#1D1D1F] shadow-xs' : 'text-[#6E6E73]'
+                  lang === opt.id ? 'bg-[#C8A24D] text-[#0B162C] font-bold shadow-xs' : 'text-slate-300 hover:text-white'
                 }`}
               >
                 {opt.label}
@@ -196,13 +229,13 @@ export default function Layout({
           {user && (
             <div className="flex items-center justify-between gap-2 px-1">
               <div className="min-w-0">
-                <p className="text-xs font-semibold truncate">{user.full_name}</p>
-                <p className="text-[10px] text-[#86868B] uppercase">{user.role}</p>
+                <p className="text-xs font-semibold text-white truncate">{user.full_name}</p>
+                <p className="text-[10px] text-[#E6C574] uppercase tracking-wide">{user.role.replace('_', ' ')}</p>
               </div>
               <button
                 type="button"
                 onClick={onLogout}
-                className="rounded-lg p-1.5 text-[#6E6E73] hover:bg-red-50 hover:text-red-600 transition"
+                className="rounded-lg p-1.5 text-slate-300 hover:bg-red-500/20 hover:text-red-300 transition"
                 title="Logout"
               >
                 <LogOut className="h-4 w-4" />
@@ -212,16 +245,16 @@ export default function Layout({
         </div>
       </aside>
 
-      {/* Unified Top Workspace Header with Live Project Switcher (Desktop + Mobile, 64px) */}
+      {/* Top Workspace Header + Main Content */}
       <div className="flex-1 min-w-0 lg:pl-72 flex flex-col">
-        <header className="sticky top-0 z-30 h-16 flex items-center justify-between gap-2 border-b border-black/[0.07] apple-glass px-3 sm:px-6 lg:px-8">
+        <header className="sticky top-0 z-30 h-16 flex items-center justify-between gap-2 border-b border-[#0B162C]/[0.08] apple-glass px-3 sm:px-6 lg:px-8">
           <div className="flex items-center gap-2 min-w-0">
             <ProjectSwitcher
               projects={projects}
               activeProject={project}
               onSelectProject={onSelectProject}
               onOpenProjects={() => onTabChange('projects')}
-              onOpenOverview={() => onTabChange('overview')}
+              onOpenOverview={() => onTabChange(ADMIN_ONLY.includes(role) ? 'overview' : 'projects')}
               onAddNewHouse={onAddNewHouse}
             />
           </div>
@@ -229,13 +262,22 @@ export default function Layout({
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => onTabChange('assistant')}
+              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0B162C] border border-[#C8A24D]/40 px-3 text-xs font-semibold text-[#F3D88B] hover:bg-[#142547] transition"
+              title="Ask AI Construction Copilot"
+            >
+              <Bot className="h-3.5 w-3.5 text-[#E6C574]" />
+              <span>AI Copilot</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onTabChange('updates')}
-              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#D2D2D7] bg-white text-[#1D1D1F] hover:bg-[#F5F5F7]"
+              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#D5DAE4] bg-white text-[#0B162C] hover:bg-[#F4F6FA]"
               title="Updates & Notifications"
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#FF3B30] px-1 text-[9.5px] font-bold text-white">
+                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9.5px] font-bold text-white">
                   {unreadCount}
                 </span>
               )}
@@ -243,32 +285,34 @@ export default function Layout({
             <button
               type="button"
               onClick={() => onTabChange('projects')}
-              className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#D2D2D7] bg-white px-3 text-xs font-semibold text-[#1D1D1F] hover:bg-[#F5F5F7]"
+              className="hidden md:inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#D5DAE4] bg-white px-3 text-xs font-semibold text-[#0B162C] hover:bg-[#F4F6FA]"
             >
-              <Building2 className="h-3.5 w-3.5 text-[#0071E3]" />
+              <Building2 className="h-3.5 w-3.5 text-[#C8A24D]" />
               <span>Houses ({projects.length})</span>
             </button>
             <button
               type="button"
               onClick={() => onLangChange(lang === 'en' ? 'bi' : lang === 'bi' ? 'ta' : 'en')}
-              className="h-9 rounded-xl border border-[#D2D2D7] bg-white px-2.5 text-xs font-semibold text-[#1D1D1F]"
+              className="h-9 rounded-xl border border-[#D5DAE4] bg-white px-2.5 text-xs font-semibold text-[#0B162C]"
               aria-label="Language"
             >
               {lang === 'en' ? 'EN' : lang === 'ta' ? 'தமிழ்' : 'EN+த'}
             </button>
-            <button
-              type="button"
-              onClick={onQuickAddExpense}
-              className="flex h-9 items-center gap-1 rounded-xl bg-[#0071E3] px-2.5 sm:px-3.5 text-xs font-semibold text-white shadow-xs hover:bg-[#0062C4]"
-              aria-label="Quick Add Expense"
-            >
-              <Plus className="h-4 w-4" />
-              <span className="hidden xs:inline">Add</span>
-            </button>
+            {canAddExpense && (
+              <button
+                type="button"
+                onClick={onQuickAddExpense}
+                className="flex h-9 items-center gap-1 rounded-xl bg-gradient-to-r from-[#D7B35E] to-[#BC9339] px-2.5 sm:px-3.5 text-xs font-bold text-[#0B162C] shadow-xs hover:brightness-105"
+                aria-label="Quick Add Expense"
+              >
+                <Plus className="h-4 w-4" />
+                <span className="hidden xs:inline">Add</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
-              className="flex lg:hidden h-9 w-9 items-center justify-center rounded-xl bg-[#F5F5F7] text-[#1D1D1F]"
+              className="flex lg:hidden h-9 w-9 items-center justify-center rounded-xl bg-[#0B162C] text-[#E6C574]"
               aria-label="Menu"
             >
               {mobileMenuOpen ? <X className="h-4.5 w-4.5" /> : <Menu className="h-4.5 w-4.5" />}
@@ -276,81 +320,53 @@ export default function Layout({
           </div>
         </header>
 
-        {/* Mobile Full Slide-Over Menu */}
+        {/* Mobile Dark Navy Slide-Over Menu */}
         {mobileMenuOpen && (
           <div
-            className="fixed inset-0 z-50 lg:hidden bg-black/35 backdrop-blur-xs"
+            className="fixed inset-0 z-50 lg:hidden bg-[#0B162C]/60 backdrop-blur-xs"
             onClick={() => setMobileMenuOpen(false)}
           >
             <div
-              className="absolute right-0 top-0 bottom-0 w-76 max-w-[85vw] bg-white p-5 shadow-2xl flex flex-col"
+              className="absolute right-0 top-0 bottom-0 w-78 max-w-[86vw] bg-gradient-to-b from-[#0B162C] to-[#081022] text-white p-5 shadow-2xl flex flex-col border-l border-[#C8A24D]/30"
               onClick={(e) => e.stopPropagation()}
             >
-              <div className="flex items-center justify-between pb-3 border-b border-[#E5E5EA] mb-3">
+              <div className="flex items-center justify-between pb-3 border-b border-white/10 mb-3">
                 <div className="min-w-0">
-                  <p className="font-bold text-sm truncate">{user?.full_name || 'Navigation'}</p>
-                  <p className="text-[11px] text-[#86868B] uppercase truncate">
-                    {project?.project_code || 'ERP'} • Multi-Home Menu
+                  <p className="font-bold text-sm truncate text-white">{user?.full_name || 'Navigation'}</p>
+                  <p className="text-[11px] text-[#E6C574] uppercase truncate">
+                    {role.replace('_', ' ')} • {project?.project_code || 'ERP'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={() => setMobileMenuOpen(false)}
-                  className="rounded-lg p-1.5 hover:bg-[#F5F5F7]"
+                  className="rounded-lg p-1.5 text-slate-300 hover:bg-white/10"
                 >
                   <X className="h-4.5 w-4.5" />
                 </button>
               </div>
-              <div className="space-y-3 flex-1 overflow-y-auto pr-1">
+              <div className="space-y-4 flex-1 overflow-y-auto pr-1">
                 <div>
-                  <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#86868B]">
+                  <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#C8A24D]/80">
                     Portfolio
                   </p>
-                  {visiblePortfolioNav.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          onTabChange(item.id);
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition ${
-                          isActive ? 'bg-[#1D1D1F] text-white font-semibold' : 'text-[#424245] hover:bg-[#F5F5F7]'
-                        }`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span className="truncate">{getNavLabel(item.key)}</span>
-                      </button>
-                    );
-                  })}
+                  <div className="space-y-0.5">{renderSidebarItems(visiblePortfolioNav, true)}</div>
                 </div>
                 <div>
-                  <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#86868B]">
-                    House Modules
+                  <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#C8A24D]/80">
+                    Command & Site Modules
                   </p>
-                  {HOUSE_NAV_ITEMS.map((item) => {
-                    const Icon = item.icon;
-                    const isActive = activeTab === item.id;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => {
-                          onTabChange(item.id);
-                          setMobileMenuOpen(false);
-                        }}
-                        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm transition ${
-                          isActive ? 'bg-[#0071E3]/10 text-[#0071E3] font-semibold' : 'text-[#424245] hover:bg-[#F5F5F7]'
-                        }`}
-                      >
-                        <Icon className="h-4 w-4 shrink-0" />
-                        <span className="truncate">{getNavLabel(item.key)}</span>
-                      </button>
-                    );
-                  })}
+                  <div className="space-y-0.5">
+                    {renderSidebarItems(visibleHouseNav.filter((i) => i.group !== 'finance'), true)}
+                  </div>
+                </div>
+                <div>
+                  <p className="px-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[#C8A24D]/80">
+                    Finance, Reports & Tools
+                  </p>
+                  <div className="space-y-0.5">
+                    {renderSidebarItems(visibleHouseNav.filter((i) => i.group === 'finance'), true)}
+                  </div>
                 </div>
               </div>
               {onLogout && (
@@ -360,7 +376,7 @@ export default function Layout({
                     setMobileMenuOpen(false);
                     onLogout();
                   }}
-                  className="mt-3 flex h-10 items-center justify-center gap-2 rounded-xl border border-red-200 bg-red-50 text-xs font-semibold text-red-700"
+                  className="mt-3 flex h-10 items-center justify-center gap-2 rounded-xl border border-red-400/30 bg-red-500/15 text-xs font-semibold text-red-200"
                 >
                   <LogOut className="h-4 w-4" /> Sign Out
                 </button>
@@ -371,14 +387,14 @@ export default function Layout({
 
         {/* Main Content Area */}
         <main className="flex-1 min-w-0 safe-pb-main">
-          <div className="mx-auto max-w-[1360px] px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6">
+          <div className="mx-auto max-w-[1380px] px-4 sm:px-6 lg:px-8 pt-5 sm:pt-6">
             {children}
           </div>
         </main>
       </div>
 
-      {/* Mobile Fixed Bottom Navigation (5 Core Tabs + Safe Area) */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 flex lg:hidden items-center justify-around border-t border-black/[0.08] apple-glass pt-1.5 px-1 safe-pb-nav">
+      {/* Mobile Fixed Bottom Navigation */}
+      <nav className="fixed bottom-0 inset-x-0 z-30 flex lg:hidden items-center justify-around border-t border-[#C8A24D]/25 bg-[#0B162C]/95 backdrop-blur-xl text-white pt-1.5 px-1 safe-pb-nav">
         {mobileBottomItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -388,7 +404,7 @@ export default function Layout({
               type="button"
               onClick={() => onTabChange(item.id)}
               className={`flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10.5px] font-medium transition ${
-                isActive ? 'text-[#0071E3]' : 'text-[#6E6E73]'
+                isActive ? 'text-[#E6C574]' : 'text-slate-300'
               }`}
             >
               <Icon className={`h-4.5 w-4.5 ${isActive ? 'scale-105' : ''}`} />

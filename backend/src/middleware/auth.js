@@ -4,9 +4,11 @@ import crypto from 'node:crypto';
 const FALLBACK_DEV_SECRET = crypto.randomBytes(32).toString('hex');
 
 export function normalizeRole(role) {
-  const r = String(role || '').trim();
-  if (r === 'admin' || r === 'SUPER_ADMIN') return 'SUPER_ADMIN';
-  if (r === 'manager' || r === 'PROJECT_ADMIN') return 'PROJECT_ADMIN';
+  const r = String(role || '').trim().toUpperCase();
+  if (r === 'ADMIN' || r === 'SUPER_ADMIN') return 'SUPER_ADMIN';
+  if (r === 'MANAGER' || r === 'PROJECT_ADMIN') return 'PROJECT_ADMIN';
+  if (r === 'ENGINEER' || r === 'SITE_ENGINEER') return 'ENGINEER';
+  if (r === 'ACCOUNTANT' || r === 'FINANCE') return 'ACCOUNTANT';
   return 'HOUSE_OWNER';
 }
 
@@ -85,7 +87,10 @@ export function requireRoles(...allowedRoles) {
 }
 
 export const requireSuperAdmin = requireRoles('SUPER_ADMIN');
-export const requireAdminPortal = requireRoles('SUPER_ADMIN', 'PROJECT_ADMIN');
+export const requireStaffPortal = requireRoles('SUPER_ADMIN', 'PROJECT_ADMIN', 'ENGINEER', 'ACCOUNTANT');
+export const requireFinanceAccess = requireRoles('SUPER_ADMIN', 'PROJECT_ADMIN', 'ACCOUNTANT');
+export const requireEngineeringAccess = requireRoles('SUPER_ADMIN', 'PROJECT_ADMIN', 'ENGINEER');
+export const requireAdminPortal = requireRoles('SUPER_ADMIN', 'PROJECT_ADMIN', 'ENGINEER', 'ACCOUNTANT');
 export const requireAdmin = requireAdminPortal;
 
 export function requireAdminWritesOnly(req, res, next) {
@@ -93,10 +98,36 @@ export function requireAdminWritesOnly(req, res, next) {
     return next();
   }
   const role = normalizeRole(req.user?.role);
-  if (role === 'SUPER_ADMIN' || role === 'PROJECT_ADMIN') {
+  if (role === 'SUPER_ADMIN' || role === 'PROJECT_ADMIN' || role === 'ENGINEER' || role === 'ACCOUNTANT') {
     return next();
   }
   return res.status(403).json({
-    error: 'Read-only House Owner access: administrators must make record changes.',
+    error: 'Read-only House Owner access: authorized staff must make record changes.',
+  });
+}
+
+export function requireFinanceWritesOnly(req, res, next) {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  const role = normalizeRole(req.user?.role);
+  if (role === 'SUPER_ADMIN' || role === 'PROJECT_ADMIN' || role === 'ACCOUNTANT') {
+    return next();
+  }
+  return res.status(403).json({
+    error: 'Finance permission required: only Accountant, Project Admin, or Super Admin can modify financial records.',
+  });
+}
+
+export function requireEngineeringWritesOnly(req, res, next) {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  const role = normalizeRole(req.user?.role);
+  if (role === 'SUPER_ADMIN' || role === 'PROJECT_ADMIN' || role === 'ENGINEER') {
+    return next();
+  }
+  return res.status(403).json({
+    error: 'Site Engineering permission required: only Site Engineer, Project Admin, or Super Admin can modify site engineering records.',
   });
 }

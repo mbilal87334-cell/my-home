@@ -581,11 +581,12 @@ export function createProjectsRouter(db, billsDir) {
     if (!user) return res.status(404).json({ error: 'Target user account not found.' });
 
     const uRole = normalizeRole(user.role);
+    const allowedAssignRoles = ['HOUSE_OWNER', 'PROJECT_ADMIN', 'ENGINEER', 'ACCOUNTANT'];
     const assignRole =
-      req.body.assignment_role && ['HOUSE_OWNER', 'PROJECT_ADMIN'].includes(req.body.assignment_role)
+      req.body.assignment_role && allowedAssignRoles.includes(req.body.assignment_role)
         ? req.body.assignment_role
-        : uRole === 'HOUSE_OWNER'
-        ? 'HOUSE_OWNER'
+        : allowedAssignRoles.includes(uRole)
+        ? uRole
         : 'PROJECT_ADMIN';
 
     const existing = await db.get(

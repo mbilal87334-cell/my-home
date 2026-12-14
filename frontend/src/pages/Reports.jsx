@@ -12,6 +12,7 @@ const REPORT_TYPES = [
   { id: 'monthly', en: 'Monthly Expense Report', ta: 'மாதாந்திர செலவு அறிக்கை' },
   { id: 'supplier', en: 'Supplier-wise Report', ta: 'சப்ளையர் வாரியான அறிக்கை' },
   { id: 'labour', en: 'Labour Payment Report', ta: 'தொழிலாளர் ஊதிய அறிக்கை' },
+  { id: 'operations', en: 'Site Operations, Timeline & Safety Report', ta: 'தளம், கால அட்டவணை & பாதுகாப்பு அறிக்கை' },
 ];
 
 export default function Reports({ floors = [], lang }) {

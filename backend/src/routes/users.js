@@ -67,7 +67,7 @@ export function createUsersRouter(db) {
       if (!password || String(password).length < 8) {
         return res.status(400).json({ error: 'Password must be at least 8 characters.' });
       }
-      if (!['SUPER_ADMIN', 'PROJECT_ADMIN', 'HOUSE_OWNER'].includes(cleanRole)) {
+      if (!['SUPER_ADMIN', 'PROJECT_ADMIN', 'ENGINEER', 'ACCOUNTANT', 'HOUSE_OWNER'].includes(cleanRole)) {
         return res.status(400).json({ error: 'Invalid role selected.' });
       }
 
@@ -85,7 +85,7 @@ export function createUsersRouter(db) {
       const userId = ins.lastInsertId;
 
       if (Array.isArray(assigned_project_ids) && assigned_project_ids.length > 0 && cleanRole !== 'SUPER_ADMIN') {
-        const assignRole = cleanRole === 'HOUSE_OWNER' ? 'HOUSE_OWNER' : 'PROJECT_ADMIN';
+        const assignRole = cleanRole;
         for (const rawPid of assigned_project_ids) {
           const pid = Number(rawPid);
           const proj = await db.get('SELECT * FROM projects WHERE id = $1 AND is_deleted = FALSE', [pid]);
@@ -181,7 +181,7 @@ export function createUsersRouter(db) {
       }
 
       if (Array.isArray(req.body.assigned_project_ids) && nextRole !== 'SUPER_ADMIN') {
-        const assignRole = nextRole === 'HOUSE_OWNER' ? 'HOUSE_OWNER' : 'PROJECT_ADMIN';
+        const assignRole = nextRole;
         await db.run('DELETE FROM project_assignments WHERE user_id = $1', [targetId]);
         for (const rawPid of req.body.assigned_project_ids) {
           const pid = Number(rawPid);

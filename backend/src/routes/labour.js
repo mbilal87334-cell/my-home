@@ -1,10 +1,12 @@
 import { Router } from 'express';
 import { round2, writeAuditLog } from '../db/database.js';
+import { requireFinanceWritesOnly } from '../middleware/auth.js';
 import { getProjectFloorOrThrow } from '../middleware/projectContext.js';
 import { getWorkerSummaries } from '../services/financeService.js';
 
 export function createLabourRouter(db) {
   const router = Router();
+  router.use('/transactions', requireFinanceWritesOnly);
 
   // Contractors CRUD
   router.get('/contractors', async (req, res) => {

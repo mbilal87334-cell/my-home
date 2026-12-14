@@ -10,9 +10,55 @@ import {
   AlertCircle,
   ArrowRight,
   ArrowLeft,
+  HardHat,
+  Calculator,
+  Sparkles,
 } from 'lucide-react';
 import { api, setAuthToken } from '../services/api';
 import { Button, FormField } from '../components/ui';
+
+const PORTAL_META = {
+  admin: {
+    badge: 'ADMIN & MANAGER PORTAL (/admin)',
+    title: 'Admin ERP Sign In',
+    subtitle: 'For Super Admin & Project Admin operations, user passwords & budgets.',
+    buttonLabel: 'Sign In to Admin Portal',
+    emailLabel: 'Admin Email Address',
+    placeholder: 'admin@example.com',
+    icon: Building2,
+    headerBg: 'bg-[#0B162C] text-[#E6C574]',
+  },
+  engineer: {
+    badge: 'SITE ENGINEER PORTAL (/engineer)',
+    title: 'Site Engineer Sign In',
+    subtitle: '3D Home Design, Stage Progress, Daily Site Reports, Timeline & Safety Checklists.',
+    buttonLabel: 'Sign In to Engineer Workspace',
+    emailLabel: 'Engineer Email Address',
+    placeholder: 'engineer@example.com',
+    icon: HardHat,
+    headerBg: 'bg-[#132347] text-[#E6C574]',
+  },
+  accountant: {
+    badge: 'ACCOUNTANT PORTAL (/accountant)',
+    title: 'Accountant Sign In',
+    subtitle: 'Expenses, Invoices, Supplier Bills, Budgets, Wage Payouts & Financial Forecasting.',
+    buttonLabel: 'Sign In to Finance Workspace',
+    emailLabel: 'Accountant Email Address',
+    placeholder: 'accountant@example.com',
+    icon: Calculator,
+    headerBg: 'bg-[#0B162C] text-[#E6C574]',
+  },
+  owner: {
+    badge: 'HOUSE OWNER PORTAL (/owner)',
+    title: 'House Owner Sign In',
+    subtitle: 'Track live home progress, 3D floor view, photos, bills, payments & AI answers.',
+    buttonLabel: 'Sign In to House Owner Portal',
+    emailLabel: 'Owner Email Address',
+    placeholder: 'owner@example.com',
+    icon: Home,
+    headerBg: 'bg-gradient-to-br from-[#0B162C] to-[#1D3564] text-[#F3D88B]',
+  },
+};
 
 export default function AuthPage({
   hasUsers,
@@ -20,7 +66,7 @@ export default function AuthPage({
   onSelectPortal,
   onAuthenticated,
 }) {
-  const [portal, setPortal] = useState(hasUsers ? initialPortal : 'admin'); // 'gateway' | 'admin' | 'owner'
+  const [portal, setPortal] = useState(hasUsers ? initialPortal : 'admin'); // 'gateway' | 'admin' | 'engineer' | 'accountant' | 'owner'
   const [mode, setMode] = useState(hasUsers ? 'login' : 'register');
   const [form, setForm] = useState({
     full_name: '',
@@ -32,7 +78,6 @@ export default function AuthPage({
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
-  // Sync portal screen when browser Back/Forward or URL changes
   useEffect(() => {
     setPortal(hasUsers ? initialPortal : 'admin');
     setError('');
@@ -65,7 +110,7 @@ export default function AuthPage({
           : await api.login({
               email: form.email,
               password: form.password,
-              portal: portal === 'owner' ? 'owner' : 'admin',
+              portal: ['admin', 'engineer', 'accountant', 'owner'].includes(portal) ? portal : 'admin',
             });
 
       if (res.token) setAuthToken(res.token);
@@ -77,122 +122,136 @@ export default function AuthPage({
     }
   };
 
-  // Dedicated 2-Card Gateway when visiting root URL (/) without /admin or /owner
+  // Dedicated 4-Role Portal Gateway when visiting root URL (/)
   if (hasUsers && mode === 'login' && portal === 'gateway') {
+    const cards = [
+      {
+        id: 'admin',
+        icon: Building2,
+        route: '/admin/login',
+        title: 'Super Admin / Manager',
+        titleTa: 'முதன்மை நிர்வாகி உள்நுழைவு',
+        desc: 'Full multi-home control, create users & passwords, manage all budgets, AI copilot & system backups.',
+        btn: 'Open Admin Login',
+        accent: 'border-[#0B162C]/15 hover:border-[#C8A24D]',
+        variant: 'primary',
+      },
+      {
+        id: 'engineer',
+        icon: HardHat,
+        route: '/engineer/login',
+        title: 'Site Engineer Login',
+        titleTa: 'பொறியாளர் உள்நுழைவு',
+        desc: '3D Home Viewer, live stage progress, daily site reports, timeline tasks, safety checklists & material stock.',
+        btn: 'Open Engineer Login',
+        accent: 'border-[#132347]/15 hover:border-[#C8A24D]',
+        variant: 'primary',
+      },
+      {
+        id: 'accountant',
+        icon: Calculator,
+        route: '/accountant/login',
+        title: 'Accountant Login',
+        titleTa: 'கணக்காளர் உள்நுழைவு',
+        desc: 'Expenses, supplier bills, GST invoices, payment dues, labour wages, budget forecasting & Excel/PDF reports.',
+        btn: 'Open Accountant Login',
+        accent: 'border-[#C8A24D]/30 hover:border-[#C8A24D]',
+        variant: 'gold',
+      },
+      {
+        id: 'owner',
+        icon: Home,
+        route: '/owner/login',
+        title: 'House Owner Login',
+        titleTa: 'வீட்டு உரிமையாளர் உள்நுழைவு',
+        desc: 'Track your dream home construction progress, 3D floors, daily site photos, paid/pending bills & AI answers.',
+        btn: 'Open Owner Login',
+        accent: 'border-[#0B162C]/15 hover:border-[#C8A24D]',
+        variant: 'secondary',
+      },
+    ];
+
     return (
-      <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4">
-        <div className="w-full max-w-3xl space-y-6">
-          <div className="text-center space-y-2">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-[#1D1D1F] text-white shadow-md">
-              <Building2 className="h-7 w-7" />
+      <div className="min-h-screen bg-gradient-to-br from-[#0B162C] via-[#102040] to-[#081022] flex items-center justify-center p-4 sm:p-6">
+        <div className="w-full max-w-5xl space-y-6 animate-fade-up">
+          <div className="text-center space-y-2.5">
+            <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-[#C8A24D]/40 bg-white/[0.06] px-3.5 py-1 text-[11px] font-semibold text-[#F3D88B]">
+              <Sparkles className="h-3.5 w-3.5" /> AI-POWERED SMART CONSTRUCTION PLATFORM
             </div>
-            <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#1D1D1F]">
+            <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-white">
               My Dream Home
             </h1>
-            <p className="text-xs sm:text-sm text-[#6E6E73]">
-              Choose your portal • உங்கள் உள்நுழைவு தளத்தைத் தேர்ந்தெடுக்கவும்
+            <p className="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto">
+              Select your dedicated role portal • உங்கள் பொறுப்புக்கு ஏற்ற உள்நுழைவைத் தேர்ந்தெடுக்கவும்
             </p>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {/* Separate Admin Login Card */}
-            <div className="erp-card p-6 sm:p-7 flex flex-col justify-between gap-5 border-2 border-transparent hover:border-[#1D1D1F]/20 transition">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#1D1D1F] text-white">
-                    <Building2 className="h-6 w-6" />
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
+            {cards.map((c) => {
+              const Icon = c.icon;
+              return (
+                <div
+                  key={c.id}
+                  className={`rounded-2xl bg-white p-6 flex flex-col justify-between gap-5 border-2 shadow-xl transition-all duration-200 ${c.accent}`}
+                >
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0B162C] text-[#E6C574] shadow-sm">
+                        <Icon className="h-6 w-6" />
+                      </div>
+                      <span className="rounded-full bg-[#FBF7EC] border border-[#C8A24D]/40 px-2.5 py-1 text-[11px] font-mono font-semibold text-[#8C6D1F]">
+                        {c.route}
+                      </span>
+                    </div>
+                    <div>
+                      <h2 className="text-lg font-bold text-[#0B162C]">{c.title}</h2>
+                      <p className="text-xs font-medium text-[#9A7422]">{c.titleTa}</p>
+                    </div>
+                    <p className="text-xs text-[#5A657D] leading-relaxed">{c.desc}</p>
                   </div>
-                  <span className="rounded-full bg-[#F5F5F7] px-2.5 py-1 text-[11px] font-semibold text-[#1D1D1F]">
-                    /admin
-                  </span>
+                  <Button variant={c.variant} className="w-full" onClick={() => handlePortalSelect(c.id)}>
+                    {c.btn} <ArrowRight className="h-4 w-4" />
+                  </Button>
                 </div>
-                <div>
-                  <h2 className="text-lg font-bold text-[#1D1D1F]">Admin ERP Login</h2>
-                  <p className="text-xs font-medium text-[#6E6E73]">நிர்வாகி உள்நுழைவு (Builder / Admin)</p>
-                </div>
-                <p className="text-xs text-[#6E6E73] leading-relaxed">
-                  For <strong>Super Admin</strong> & <strong>Project Admins</strong>. Manage houses, expenses, bills,
-                  labour, suppliers, site updates & assign house owners.
-                </p>
-              </div>
-              <Button variant="dark" className="w-full" onClick={() => handlePortalSelect('admin')}>
-                Open Admin Login <ArrowRight className="h-4 w-4" />
-              </Button>
-            </div>
-
-            {/* Separate House Owner / User Login Card */}
-            <div className="erp-card p-6 sm:p-7 flex flex-col justify-between gap-5 border-2 border-[#0071E3]/15 hover:border-[#0071E3]/45 transition">
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0071E3] text-white">
-                    <Home className="h-6 w-6" />
-                  </div>
-                  <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-[#0071E3]">
-                    /owner
-                  </span>
-                </div>
-                <div>
-                  <h2 className="text-lg font-bold text-[#1D1D1F]">User / House Owner Login</h2>
-                  <p className="text-xs font-medium text-[#0071E3]">வீட்டு உரிமையாளர் உள்நுழைவு</p>
-                </div>
-                <p className="text-xs text-[#6E6E73] leading-relaxed">
-                  For <strong>Homeowners</strong>. Track your house progress, floor expenses, construction photos,
-                  bills, payment history & PDF reports.
-                </p>
-              </div>
-              <Button variant="primary" className="w-full" onClick={() => handlePortalSelect('owner')}>
-                Open User / Owner Login <ArrowRight className="h-4 w-4" />
-              </Button>
-            </div>
+              );
+            })}
           </div>
         </div>
       </div>
     );
   }
 
-  const isOwnerView = portal === 'owner' && mode === 'login';
+  const meta = PORTAL_META[portal] || PORTAL_META.admin;
+  const PortalIcon = meta.icon;
 
   return (
-    <div className="min-h-screen bg-[#F5F5F7] flex items-center justify-center p-4">
-      <div className="w-full max-w-md space-y-5">
+    <div className="min-h-screen bg-gradient-to-br from-[#0B162C] via-[#102040] to-[#081022] flex items-center justify-center p-4">
+      <div className="w-full max-w-md space-y-5 animate-fade-up">
         <div className="text-center space-y-2">
           <div
-            className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl text-white shadow-md ${
-              isOwnerView ? 'bg-[#0071E3]' : 'bg-[#1D1D1F]'
-            }`}
+            className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#C8A24D]/40 shadow-lg ${meta.headerBg}`}
           >
-            {isOwnerView ? <Home className="h-7 w-7" /> : <Building2 className="h-7 w-7" />}
+            <PortalIcon className="h-7 w-7" />
           </div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-white px-3 py-1 border border-black/[0.06] text-[11px] font-semibold text-[#6E6E73]">
-            {isOwnerView ? 'HOUSE OWNER PORTAL (/owner)' : 'ADMIN ERP PORTAL (/admin)'}
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-[#C8A24D]/35 px-3 py-1 text-[11px] font-semibold text-[#F3D88B]">
+            {meta.badge}
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#1D1D1F]">My Dream Home</h1>
-          <p className="text-xs text-[#6E6E73]">
-            {isOwnerView
-              ? 'வீட்டு உரிமையாளர் தளம் • Dedicated Homeowner Portal'
-              : 'கட்டுமான நிர்வாகத் தளம் • Enterprise Construction ERP'}
-          </p>
+          <h1 className="text-2xl font-bold tracking-tight text-white">My Dream Home</h1>
         </div>
 
-        <div className="erp-card p-6 sm:p-7 shadow-xl space-y-5">
+        <div className="rounded-2xl bg-white p-6 sm:p-7 shadow-2xl border border-[#C8A24D]/25 space-y-5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-bold text-[#1D1D1F]">
-                {mode === 'register'
-                  ? 'Create Super Admin Account'
-                  : isOwnerView
-                  ? 'House Owner Sign In'
-                  : 'Admin ERP Sign In'}
+              <h2 className="text-lg font-bold text-[#0B162C]">
+                {mode === 'register' ? 'Create Super Admin Account' : meta.title}
               </h2>
-              <p className="text-xs text-[#6E6E73] mt-0.5">
+              <p className="text-xs text-[#5A657D] mt-0.5">
                 {mode === 'register'
                   ? 'First-time setup: create your protected Super Admin login.'
-                  : isOwnerView
-                  ? 'Sign in with the owner email & password given by your builder.'
-                  : 'Super Admin & Project Admin credentials only.'}
+                  : meta.subtitle}
               </p>
             </div>
-            <ShieldCheck className={`h-6 w-6 shrink-0 ${isOwnerView ? 'text-[#0071E3]' : 'text-[#1D1D1F]'}`} />
+            <ShieldCheck className="h-6 w-6 text-[#C8A24D] shrink-0" />
           </div>
 
           {error && (
@@ -207,7 +266,7 @@ export default function AuthPage({
               <>
                 <FormField label="Full Name" required>
                   <div className="relative">
-                    <User className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <User className="h-4 w-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       required
@@ -220,7 +279,7 @@ export default function AuthPage({
                 </FormField>
                 <FormField label="Phone (optional)">
                   <div className="relative">
-                    <Phone className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
+                    <Phone className="h-4 w-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
                     <input
                       type="text"
                       placeholder="+91 98..."
@@ -233,13 +292,13 @@ export default function AuthPage({
               </>
             )}
 
-            <FormField label={isOwnerView ? 'Owner Email Address' : 'Admin Email Address'} required>
+            <FormField label={meta.emailLabel} required>
               <div className="relative">
-                <Mail className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Mail className="h-4 w-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="email"
                   required
-                  placeholder={isOwnerView ? 'owner@example.com' : 'admin@example.com'}
+                  placeholder={meta.placeholder}
                   value={form.email}
                   onChange={(e) => setForm({ ...form, email: e.target.value })}
                   className="apple-input !pl-9"
@@ -249,7 +308,7 @@ export default function AuthPage({
 
             <FormField label="Password" required>
               <div className="relative">
-                <Lock className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
+                <Lock className="h-4 w-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
                 <input
                   type="password"
                   required
@@ -265,7 +324,7 @@ export default function AuthPage({
             {mode === 'register' && (
               <FormField label="Confirm Password" required>
                 <div className="relative">
-                  <Lock className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
+                  <Lock className="h-4 w-4 text-[#64748B] absolute left-3 top-1/2 -translate-y-1/2" />
                   <input
                     type="password"
                     required
@@ -279,45 +338,74 @@ export default function AuthPage({
               </FormField>
             )}
 
-            <Button type="submit" disabled={submitting} className="w-full" variant={isOwnerView ? 'primary' : 'dark'}>
+            <Button type="submit" disabled={submitting} className="w-full" variant="primary">
               {submitting
                 ? 'Signing in...'
                 : mode === 'register'
                 ? 'Create Super Admin & Enter'
-                : isOwnerView
-                ? 'Sign In to House Owner Portal'
-                : 'Sign In to Admin Portal'}
+                : meta.buttonLabel}
             </Button>
           </form>
 
           {hasUsers && mode === 'login' && (
-            <div className="pt-3 border-t border-[#F2F2F7] flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="pt-3 border-t border-[#E5E9F0] flex flex-wrap items-center justify-between gap-2 text-xs">
               <button
                 type="button"
                 onClick={() => handlePortalSelect('gateway')}
-                className="inline-flex items-center gap-1 text-[#6E6E73] hover:text-[#1D1D1F]"
+                className="inline-flex items-center gap-1 text-[#5A657D] hover:text-[#0B162C] font-medium"
               >
-                <ArrowLeft className="h-3.5 w-3.5" /> All Portals
+                <ArrowLeft className="h-3.5 w-3.5" /> Switch Role Portal
               </button>
-              <button
-                type="button"
-                onClick={() => handlePortalSelect(isOwnerView ? 'admin' : 'owner')}
-                className="font-semibold text-[#0071E3] hover:underline"
-              >
-                {isOwnerView ? 'Go to Admin Login (/admin)' : 'Go to User / Owner Login (/owner)'}
-              </button>
+              <div className="flex flex-wrap gap-2">
+                {portal !== 'owner' && (
+                  <button
+                    type="button"
+                    onClick={() => handlePortalSelect('owner')}
+                    className="font-semibold text-[#9A7422] hover:underline"
+                  >
+                    Owner Login
+                  </button>
+                )}
+                {portal !== 'engineer' && (
+                  <button
+                    type="button"
+                    onClick={() => handlePortalSelect('engineer')}
+                    className="font-semibold text-[#0B162C] hover:underline"
+                  >
+                    Engineer
+                  </button>
+                )}
+                {portal !== 'accountant' && (
+                  <button
+                    type="button"
+                    onClick={() => handlePortalSelect('accountant')}
+                    className="font-semibold text-[#0B162C] hover:underline"
+                  >
+                    Accountant
+                  </button>
+                )}
+                {portal !== 'admin' && (
+                  <button
+                    type="button"
+                    onClick={() => handlePortalSelect('admin')}
+                    className="font-semibold text-[#0B162C] hover:underline"
+                  >
+                    Admin
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
           {hasUsers && mode === 'register' && (
-            <div className="pt-2 border-t border-[#F2F2F7] text-center">
+            <div className="pt-2 border-t border-[#E5E9F0] text-center">
               <button
                 type="button"
                 onClick={() => {
                   setMode('login');
                   setError('');
                 }}
-                className="text-xs text-[#0071E3] hover:underline"
+                className="text-xs text-[#0B162C] font-semibold hover:underline"
               >
                 Back to Sign In
               </button>

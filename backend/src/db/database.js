@@ -18,6 +18,8 @@ export const PG_MIGRATION_002_PATH = path.join(PROJECT_ROOT, 'database', 'migrat
 export const SQLITE_MIGRATION_002_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '002_multi_project_sqlite.sql');
 export const PG_MIGRATION_003_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '003_portals_rbac_postgresql.sql');
 export const SQLITE_MIGRATION_003_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '003_portals_rbac_sqlite.sql');
+export const PG_MIGRATION_004_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '004_smart_platform_postgresql.sql');
+export const SQLITE_MIGRATION_004_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '004_smart_platform_sqlite.sql');
 
 export function round2(value) {
   const num = Number(value || 0);
@@ -242,6 +244,20 @@ export async function createDatabase({
         );
       });
     }
+    const mig004Done = await db.get(
+      `SELECT version FROM schema_migrations WHERE version = $1`,
+      ['004_smart_platform_postgresql']
+    );
+    if (!mig004Done) {
+      const sql4 = fs.readFileSync(PG_MIGRATION_004_PATH, 'utf8');
+      await db.transaction(async (tx) => {
+        await tx.exec(sql4);
+        await tx.run(
+          `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
+          ['004_smart_platform_postgresql']
+        );
+      });
+    }
   } else {
     const { DatabaseSync } = await import('node:sqlite');
     if (sqlitePath !== ':memory:') {
@@ -303,6 +319,25 @@ export async function createDatabase({
           await tx.run(
             `INSERT OR IGNORE INTO schema_migrations (version) VALUES ($1)`,
             ['003_portals_rbac_sqlite']
+          );
+        });
+      } finally {
+        sqlite.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
+    const mig004Done = await db.get(
+      `SELECT version FROM schema_migrations WHERE version = $1`,
+      ['004_smart_platform_sqlite']
+    );
+    if (!mig004Done) {
+      const sql4 = fs.readFileSync(SQLITE_MIGRATION_004_PATH, 'utf8');
+      sqlite.exec('PRAGMA foreign_keys = OFF;');
+      try {
+        await db.transaction(async (tx) => {
+          await tx.exec(sql4);
+          await tx.run(
+            `INSERT OR IGNORE INTO schema_migrations (version) VALUES ($1)`,
+            ['004_smart_platform_sqlite']
           );
         });
       } finally {

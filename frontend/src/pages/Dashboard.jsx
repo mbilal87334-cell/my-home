@@ -14,6 +14,11 @@ import {
   CalendarCheck,
   FileSpreadsheet,
   FileText,
+  Box,
+  Bot,
+  ClipboardCheck,
+  CalendarClock,
+  MessageCircle,
   X,
 } from 'lucide-react';
 import { useState } from 'react';
@@ -114,22 +119,30 @@ export default function Dashboard({
       />
 
       {/* Quick Action Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-        <Button variant="secondary" className="justify-start" onClick={onAddExpense}>
-          <Plus className="h-4 w-4 text-[#0071E3]" />
-          <span>{L('New Expense', 'புதிய செலவு')}</span>
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+        <Button variant="primary" className="justify-start" onClick={() => onNavigate('design3d')}>
+          <Box className="h-4 w-4 text-[#E6C574]" />
+          <span>{L('3D Home View', '3D பார்வை')}</span>
         </Button>
-        <Button variant="secondary" className="justify-start" onClick={() => onNavigate('bills')}>
-          <Upload className="h-4 w-4 text-[#0071E3]" />
-          <span>{L('Upload Bill', 'ரசீது சேர்')}</span>
+        <Button variant="gold" className="justify-start" onClick={() => onNavigate('assistant')}>
+          <Bot className="h-4 w-4 text-[#0B162C]" />
+          <span>{L('Ask AI Copilot', 'AI உதவியாளர்')}</span>
         </Button>
-        <Button variant="secondary" className="justify-start" onClick={() => onNavigate('labour')}>
-          <CalendarCheck className="h-4 w-4 text-[#34C759]" />
-          <span>{L('Labour & Wages', 'கூலி / வருகை')}</span>
+        <Button variant="secondary" className="justify-start" onClick={() => onNavigate('dailyReports')}>
+          <FileText className="h-4 w-4 text-[#0B162C]" />
+          <span>{L('Daily Reports', 'தினசரி அறிக்கை')}</span>
         </Button>
-        <Button variant="secondary" className="justify-start" onClick={() => onNavigate('reports')}>
-          <FileSpreadsheet className="h-4 w-4 text-[#AF52DE]" />
-          <span>{L('PDF & Excel', 'அறிக்கைகள்')}</span>
+        <Button variant="secondary" className="justify-start" onClick={() => onNavigate('tasks')}>
+          <CalendarClock className="h-4 w-4 text-[#132347]" />
+          <span>{L('Timeline Tasks', 'கால அட்டவணை')}</span>
+        </Button>
+        <Button variant="secondary" className="justify-start" onClick={() => onNavigate('inspections')}>
+          <ClipboardCheck className="h-4 w-4 text-emerald-700" />
+          <span>{L('Quality & Safety', 'தரம் & பாதுகாப்பு')}</span>
+        </Button>
+        <Button variant="secondary" className="justify-start" onClick={() => onNavigate('whatsapp')}>
+          <MessageCircle className="h-4 w-4 text-emerald-600" />
+          <span>{L('WhatsApp Alerts', 'வாட்ஸ்அப்')}</span>
         </Button>
       </div>
 
@@ -137,14 +150,14 @@ export default function Dashboard({
       <SectionCard>
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
           <div>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#86868B]">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9A7422]">
               {L(`${formatINR(kpis.total_budget)} Construction Budget Utilization`, 'கட்டுமான பட்ஜெட் பயன்பாடு')}
             </span>
             <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
-              <span className="text-2xl font-bold tabular-nums text-[#1D1D1F]">
+              <span className="text-2xl font-bold tabular-nums text-[#0B162C]">
                 {formatINR(kpis.total_amount_spent)}
               </span>
-              <span className="text-sm text-[#6E6E73] tabular-nums">
+              <span className="text-sm text-[#5A657D] tabular-nums">
                 / {formatINR(kpis.total_budget)} ({kpis.budget_used_pct}%)
               </span>
             </div>
@@ -152,34 +165,34 @@ export default function Dashboard({
 
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5 text-xs tabular-nums">
             <div className="rounded-xl bg-emerald-50 border border-emerald-200/60 px-3 py-2 text-emerald-900">
-              <span className="text-[#6E6E73] block text-[10px]">{L('Paid Amount', 'செலுத்தியது')}</span>
+              <span className="text-[#5A657D] block text-[10px]">{L('Paid Amount', 'செலுத்தியது')}</span>
               <span className="font-bold">{formatINR(kpis.total_paid)}</span>
             </div>
-            <div className="rounded-xl bg-amber-50 border border-amber-200/60 px-3 py-2 text-amber-900">
-              <span className="text-[#6E6E73] block text-[10px]">{L('Partial Pending', 'பகுதி நிலுவை')}</span>
+            <div className="rounded-xl bg-[#FBF7EC] border border-[#C8A24D]/40 px-3 py-2 text-[#8C6D1F]">
+              <span className="text-[#5A657D] block text-[10px]">{L('Partial Pending', 'பகுதி நிலுவை')}</span>
               <span className="font-bold">{formatINR(kpis.partial_pending_amount)}</span>
             </div>
             <div className="rounded-xl bg-red-50 border border-red-200/60 px-3 py-2 text-red-900">
-              <span className="text-[#6E6E73] block text-[10px]">{L('Unpaid + Labour', 'நிலுவை')}</span>
+              <span className="text-[#5A657D] block text-[10px]">{L('Unpaid + Labour', 'நிலுவை')}</span>
               <span className="font-bold">{formatINR(kpis.unpaid_amount + kpis.labour_pending_balance)}</span>
             </div>
             {kpis.excluded_land_cost_total > 0 && (
               <div className="rounded-xl bg-slate-100 border border-slate-200 px-3 py-2 text-slate-800">
-                <span className="text-[#6E6E73] block text-[10px]">Land (Excluded)</span>
+                <span className="text-[#5A657D] block text-[10px]">Land (Excluded)</span>
                 <span className="font-bold">{formatINR(kpis.excluded_land_cost_total)}</span>
               </div>
             )}
           </div>
         </div>
 
-        <div className="h-3 w-full rounded-full bg-[#F2F2F7] overflow-hidden">
+        <div className="h-3 w-full rounded-full bg-[#E8ECF3] overflow-hidden">
           <div
             className={`h-full rounded-full transition-all duration-500 ${
               kpis.budget_used_pct > 100
-                ? 'bg-[#FF3B30]'
+                ? 'bg-[#DC2626]'
                 : kpis.budget_used_pct > 85
-                ? 'bg-[#FF9500]'
-                : 'bg-[#0071E3]'
+                ? 'bg-[#D97706]'
+                : 'bg-gradient-to-r from-[#0B162C] via-[#1D3564] to-[#C8A24D]'
             }`}
             style={{ width: `${Math.min(100, kpis.budget_used_pct)}%` }}
           />

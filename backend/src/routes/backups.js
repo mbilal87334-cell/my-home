@@ -1,10 +1,10 @@
 import { Router } from 'express';
 import { createFullSnapshot, writeAuditLog } from '../db/database.js';
-import { requireAdminPortal, requireSuperAdmin } from '../middleware/auth.js';
+import { requireFinanceAccess, requireSuperAdmin } from '../middleware/auth.js';
 
 export function createBackupsRouter(db) {
   const router = Router();
-  router.use(requireAdminPortal);
+  router.use(requireFinanceAccess);
 
   router.get('/', async (req, res) => {
     const pid = req.projectId;
@@ -19,7 +19,7 @@ export function createBackupsRouter(db) {
     res.json({ backups });
   });
 
-  router.post('/', requireAdminPortal, async (req, res) => {
+  router.post('/', requireFinanceAccess, async (req, res) => {
     try {
       const scope = req.body?.scope === 'global' ? null : req.projectId;
       const backup = await createFullSnapshot(db, {

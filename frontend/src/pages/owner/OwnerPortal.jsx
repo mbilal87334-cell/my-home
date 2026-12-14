@@ -21,6 +21,8 @@ import { useLabel } from '../../i18n/translations';
 import { MonthlyBarChart, FloorSpendingChart } from '../../components/Charts';
 import ProjectPhoto from '../../components/ProjectPhoto';
 import UpdatePhoto from '../../components/UpdatePhoto';
+import Home3DViewer from '../Home3DViewer';
+import AiAssistant from '../AiAssistant';
 import { PageHeader, SectionCard, KpiCard, StatTile, StatusBadge, Button, FormField, Modal, EmptyState } from '../../components/ui';
 
 export default function OwnerPortal({
@@ -165,13 +167,21 @@ export default function OwnerPortal({
     ? photosOnly.filter((p) => String(p.floor_id || '') === galleryFloorFilter)
     : photosOnly;
 
+  if (activeTab === 'design3d') {
+    return <Home3DViewer dashboard={dashboard} lang={lang} />;
+  }
+
+  if (activeTab === 'assistant') {
+    return <AiAssistant project={project} lang={lang} />;
+  }
+
   // 1. MY HOUSE DASHBOARD
   if (activeTab === 'home') {
     return (
       <div className="space-y-6">
         {/* House Architectural Hero Card */}
         <div className="erp-card overflow-hidden">
-          <div className="bg-gradient-to-r from-[#1D1D1F] via-[#2C2C2E] to-[#1D1D1F] p-5 sm:p-7 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-5">
+          <div className="bg-gradient-to-r from-[#0B162C] via-[#142547] to-[#0B162C] border-b border-[#C8A24D]/35 p-5 sm:p-7 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-5">
             <div className="flex items-center gap-4 min-w-0">
               <ProjectPhoto
                 project={project}

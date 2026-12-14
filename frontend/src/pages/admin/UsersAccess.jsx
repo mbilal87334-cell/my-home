@@ -19,9 +19,11 @@ import { useLabel } from '../../i18n/translations';
 import { PageHeader, SectionCard, StatTile, StatusBadge, Button, FormField, Modal, EmptyState } from '../../components/ui';
 
 const ROLE_OPTIONS = [
-  { value: 'HOUSE_OWNER', label: 'House Owner (Read-only Owner Portal)' },
-  { value: 'PROJECT_ADMIN', label: 'Project Admin (Assigned Houses Only)' },
-  { value: 'SUPER_ADMIN', label: 'Super Admin (Full Platform Access)' },
+  { value: 'HOUSE_OWNER', label: 'House Owner (Owner Portal /owner/login)' },
+  { value: 'ENGINEER', label: 'Site Engineer (Engineering Portal /engineer/login)' },
+  { value: 'ACCOUNTANT', label: 'Accountant (Finance Portal /accountant/login)' },
+  { value: 'PROJECT_ADMIN', label: 'Project Admin (Assigned Houses /admin/login)' },
+  { value: 'SUPER_ADMIN', label: 'Super Admin (Full Platform Access /admin/login)' },
 ];
 
 function generateStrongPassword(length = 12) {
@@ -35,9 +37,16 @@ function generateStrongPassword(length = 12) {
   return Array.from(arr, (n) => chars[n % chars.length]).join('');
 }
 
+function getPortalLoginPath(role) {
+  if (role === 'HOUSE_OWNER') return '/owner/login';
+  if (role === 'ENGINEER') return '/engineer/login';
+  if (role === 'ACCOUNTANT') return '/accountant/login';
+  return '/admin/login';
+}
+
 function getPortalLoginUrl(role) {
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
-  return `${origin}${role === 'HOUSE_OWNER' ? '/owner/login' : '/admin/login'}`;
+  return `${origin}${getPortalLoginPath(role)}`;
 }
 
 export default function UsersAccess({ projects = [], currentUser, lang, onPortfolioChanged }) {
@@ -235,25 +244,26 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
   };
 
   const ownerCount = users.filter((u) => u.role === 'HOUSE_OWNER').length;
-  const projAdminCount = users.filter((u) => u.role === 'PROJECT_ADMIN').length;
-  const superAdminCount = users.filter((u) => u.role === 'SUPER_ADMIN').length;
+  const engCount = users.filter((u) => u.role === 'ENGINEER').length;
+  const accCount = users.filter((u) => u.role === 'ACCOUNTANT').length;
+  const adminCount = users.filter((u) => u.role === 'SUPER_ADMIN' || u.role === 'PROJECT_ADMIN').length;
 
   return (
     <div className="space-y-6">
       <PageHeader
-        eyebrow={L('Super Admin Password & Access Control', 'சூப்பர் அட்மின் கடவுச்சொல் & பயனர் நிர்வாகம்')}
-        title={L('House Owners & Admin Management', 'வீட்டு உரிமையாளர்கள் & நிர்வாகிகள்')}
+        eyebrow={L('Super Admin Password & Role Control', 'சூப்பர் அட்மின் கடவுச்சொல் & பயனர் நிர்வாகம்')}
+        title={L('Owners, Engineers, Accountants & Admins', 'உரிமையாளர், பொறியாளர், கணக்காளர் & நிர்வாகி')}
         subtitle={L(
-          'Create separate logins and set or reset passwords anytime for Super Admins, Project Admins, and House Owners.',
-          'சூப்பர் அட்மின் மூலமாகவே அனைத்து நிர்வாகிகள் மற்றும் வீட்டு உரிமையாளர்களுக்கும் Password அமைக்கலாம் / மாற்றலாம்.'
+          'Create separate logins and set or reset passwords anytime for Owners, Site Engineers, Accountants, and Admins.',
+          'உரிமையாளர்கள், பொறியாளர்கள், கணக்காளர்கள் மற்றும் நிர்வாகிகளுக்கு தனித்தனி Login & Password அமைக்கலாம்.'
         )}
         actions={
           <>
-            <Button variant="dark" size="sm" onClick={() => openNew('SUPER_ADMIN')}>
-              <KeyRound className="h-4 w-4" /> + Super Admin
+            <Button variant="secondary" size="sm" onClick={() => openNew('ENGINEER')}>
+              <Shield className="h-4 w-4 text-[#0B162C]" /> + Site Engineer
             </Button>
-            <Button variant="secondary" size="sm" onClick={() => openNew('PROJECT_ADMIN')}>
-              <Shield className="h-4 w-4 text-[#0071E3]" /> + Project Admin
+            <Button variant="gold" size="sm" onClick={() => openNew('ACCOUNTANT')}>
+              <KeyRound className="h-4 w-4" /> + Accountant
             </Button>
             <Button variant="primary" size="sm" onClick={() => openNew('HOUSE_OWNER')}>
               <UserPlus className="h-4 w-4" /> + House Owner
@@ -312,55 +322,38 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
       )}
 
       {/* Dedicated Separated Portal Login URLs */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-        <div className="erp-card p-3.5 flex items-center justify-between gap-2 bg-blue-50/40 border border-blue-200/70">
-          <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[#0071E3]">
-              House Owner Login URL (Share with Client)
-            </p>
-            <p className="text-xs font-mono text-[#1D1D1F] truncate">
-              {getPortalLoginUrl('HOUSE_OWNER')}
-            </p>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        {[
+          { role: 'HOUSE_OWNER', title: 'Owner Login (/owner/login)', tone: 'border-[#C8A24D]/40 bg-[#FBF7EC]/50' },
+          { role: 'ENGINEER', title: 'Engineer Login (/engineer/login)', tone: '' },
+          { role: 'ACCOUNTANT', title: 'Accountant Login (/accountant/login)', tone: '' },
+          { role: 'SUPER_ADMIN', title: 'Admin Login (/admin/login)', tone: '' },
+        ].map((p) => (
+          <div key={p.role} className={`erp-card p-3 flex items-center justify-between gap-2 ${p.tone}`}>
+            <div className="min-w-0">
+              <p className="text-[10.5px] font-bold uppercase tracking-wide text-[#0B162C] truncate">{p.title}</p>
+              <p className="text-[11px] font-mono text-[#5A657D] truncate">{getPortalLoginUrl(p.role)}</p>
+            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                const url = getPortalLoginUrl(p.role);
+                navigator.clipboard?.writeText(url);
+                setBanner(`Copied login URL: ${url}`);
+              }}
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </Button>
           </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              const url = getPortalLoginUrl('HOUSE_OWNER');
-              navigator.clipboard?.writeText(url);
-              setBanner(`Copied House Owner Login URL: ${url}`);
-            }}
-          >
-            <Copy className="h-3.5 w-3.5" /> Copy
-          </Button>
-        </div>
-        <div className="erp-card p-3.5 flex items-center justify-between gap-2">
-          <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-wide text-[#6E6E73]">
-              Admin / Builder Login URL (Staff Only)
-            </p>
-            <p className="text-xs font-mono text-[#1D1D1F] truncate">
-              {getPortalLoginUrl('SUPER_ADMIN')}
-            </p>
-          </div>
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={() => {
-              const url = getPortalLoginUrl('SUPER_ADMIN');
-              navigator.clipboard?.writeText(url);
-              setBanner(`Copied Admin Login URL: ${url}`);
-            }}
-          >
-            <Copy className="h-3.5 w-3.5" /> Copy
-          </Button>
-        </div>
+        ))}
       </div>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <StatTile label="House Owners (/owner)" value={ownerCount} tone="blue" />
-        <StatTile label="Project Admins (/admin)" value={projAdminCount} tone="purple" />
-        <StatTile label="Super Admins" value={superAdminCount} tone="green" />
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <StatTile label="House Owners" value={ownerCount} tone="blue" />
+        <StatTile label="Site Engineers" value={engCount} tone="purple" />
+        <StatTile label="Accountants" value={accCount} tone="gold" />
+        <StatTile label="Admins" value={adminCount} tone="green" />
       </div>
 
       {/* Filter Pills */}
@@ -368,6 +361,8 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
         {[
           { id: '', label: 'All Accounts' },
           { id: 'HOUSE_OWNER', label: 'House Owners' },
+          { id: 'ENGINEER', label: 'Engineers' },
+          { id: 'ACCOUNTANT', label: 'Accountants' },
           { id: 'PROJECT_ADMIN', label: 'Project Admins' },
           { id: 'SUPER_ADMIN', label: 'Super Admins' },
         ].map((tab) => (
@@ -376,7 +371,7 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
             type="button"
             onClick={() => setRoleFilter(tab.id)}
             className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
-              roleFilter === tab.id ? 'bg-[#1D1D1F] text-white' : 'text-[#6E6E73]'
+              roleFilter === tab.id ? 'bg-[#0B162C] text-[#F3D88B]' : 'text-[#5A657D]'
             }`}
           >
             {tab.label}
@@ -425,8 +420,8 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
                       >
                         {u.role}
                       </StatusBadge>
-                      <div className="text-[10.5px] text-[#86868B] mt-0.5">
-                        {u.role === 'HOUSE_OWNER' ? '/owner/login' : '/admin/login'}
+                      <div className="text-[10.5px] text-[#64748B] mt-0.5">
+                        {getPortalLoginPath(u.role)}
                       </div>
                     </td>
                     <td className="py-3 px-4 text-xs">
@@ -511,8 +506,8 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
         )}
         <form id="reset-pwd-form" onSubmit={handleResetPassword} className="space-y-4">
           <div className="flex items-center justify-between rounded-xl bg-[#F5F5F7] px-3 py-2 text-xs">
-            <span className="text-[#6E6E73]">
-              Login URL: <strong className="text-[#1D1D1F]">{pwdModalUser?.role === 'HOUSE_OWNER' ? '/owner/login' : '/admin/login'}</strong>
+            <span className="text-[#64748B]">
+              Login URL: <strong className="text-[#0B162C]">{getPortalLoginPath(pwdModalUser?.role)}</strong>
             </span>
             <button
               type="button"

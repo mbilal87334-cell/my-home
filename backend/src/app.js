@@ -10,12 +10,22 @@ import {
   DEFAULT_BILLS_DIR,
   DEFAULT_DB_PATH,
 } from './db/database.js';
-import { requireAdminWritesOnly, requireAuth } from './middleware/auth.js';
+import {
+  requireAdminWritesOnly,
+  requireAuth,
+  requireEngineeringWritesOnly,
+  requireFinanceWritesOnly,
+} from './middleware/auth.js';
 import { resolveProjectContext } from './middleware/projectContext.js';
 import { createAuthRouter } from './routes/auth.js';
 import { createUsersRouter } from './routes/users.js';
 import { createProjectsRouter } from './routes/projects.js';
 import { createUpdatesRouter } from './routes/updates.js';
+import { createDailyReportsRouter } from './routes/dailyReports.js';
+import { createTasksRouter } from './routes/tasks.js';
+import { createInspectionsRouter } from './routes/inspections.js';
+import { createWhatsappRouter } from './routes/whatsapp.js';
+import { createAssistantRouter } from './routes/assistant.js';
 import { createNotificationsRouter } from './routes/notifications.js';
 import { createProjectRouter } from './routes/project.js';
 import { createCategoriesRouter } from './routes/categories.js';
@@ -112,16 +122,21 @@ export async function createApp({
   app.use('/api/users', authGuard, createUsersRouter(db));
   // Multi-house CRUD & Global Overview (independent of single active project)
   app.use('/api/projects', authGuard, createProjectsRouter(db, billsDir));
-  // Active-house scoped modules (strictly isolated by project_id, HOUSE_OWNER read-only enforced)
+  // Active-house scoped modules (strictly isolated by project_id, role write guards enforced)
   app.use('/api/project', authGuard, projectScope, requireAdminWritesOnly, createProjectRouter(db));
   app.use('/api/categories', authGuard, projectScope, createCategoriesRouter(db));
-  app.use('/api/suppliers', authGuard, projectScope, requireAdminWritesOnly, createSuppliersRouter(db));
-  app.use('/api/expenses', authGuard, projectScope, requireAdminWritesOnly, createExpensesRouter(db));
+  app.use('/api/suppliers', authGuard, projectScope, requireFinanceWritesOnly, createSuppliersRouter(db));
+  app.use('/api/expenses', authGuard, projectScope, requireFinanceWritesOnly, createExpensesRouter(db));
   app.use('/api/payments', authGuard, projectScope, createPaymentsRouter(db));
   app.use('/api/labour', authGuard, projectScope, requireAdminWritesOnly, createLabourRouter(db));
-  app.use('/api/inventory', authGuard, projectScope, requireAdminWritesOnly, createInventoryRouter(db));
+  app.use('/api/inventory', authGuard, projectScope, requireEngineeringWritesOnly, createInventoryRouter(db));
   app.use('/api/bills', authGuard, projectScope, requireAdminWritesOnly, createBillsRouter(db, billsDir));
-  app.use('/api/updates', authGuard, projectScope, requireAdminWritesOnly, createUpdatesRouter(db, billsDir));
+  app.use('/api/updates', authGuard, projectScope, requireEngineeringWritesOnly, createUpdatesRouter(db, billsDir));
+  app.use('/api/daily-reports', authGuard, projectScope, requireEngineeringWritesOnly, createDailyReportsRouter(db, billsDir));
+  app.use('/api/tasks', authGuard, projectScope, requireEngineeringWritesOnly, createTasksRouter(db));
+  app.use('/api/inspections', authGuard, projectScope, requireEngineeringWritesOnly, createInspectionsRouter(db, billsDir));
+  app.use('/api/whatsapp', authGuard, projectScope, createWhatsappRouter(db));
+  app.use('/api/assistant', authGuard, projectScope, createAssistantRouter(db));
   app.use('/api/notifications', authGuard, projectScope, createNotificationsRouter(db));
   app.use('/api/reports', authGuard, projectScope, createReportsRouter(db));
   app.use('/api/backups', authGuard, projectScope, createBackupsRouter(db));

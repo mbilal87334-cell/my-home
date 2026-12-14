@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { notifyProjectOwners, round2, writeAuditLog } from '../db/database.js';
 import { getDashboardSummary } from '../services/financeService.js';
-import { requireAdmin } from '../middleware/auth.js';
+import { requireEngineeringAccess, requireFinanceAccess } from '../middleware/auth.js';
 
 export function createProjectRouter(db) {
   const router = Router();
@@ -17,7 +17,7 @@ export function createProjectRouter(db) {
     });
   });
 
-  router.put('/', requireAdmin, async (req, res) => {
+  router.put('/', requireFinanceAccess, async (req, res) => {
     const existing = req.project;
     const {
       project_name = existing.project_name,
@@ -87,7 +87,7 @@ export function createProjectRouter(db) {
     res.json({ project: updated });
   });
 
-  router.post('/floors', requireAdmin, async (req, res) => {
+  router.post('/floors', requireFinanceAccess, async (req, res) => {
     const { name_en, name_ta = '', budget_allocation = 0, notes = '' } = req.body;
     const cleanName = String(name_en || '').trim();
     if (!cleanName) return res.status(400).json({ error: 'Floor name is required.' });
@@ -118,7 +118,7 @@ export function createProjectRouter(db) {
     res.status(201).json({ floor: created });
   });
 
-  router.put('/floors/:id', requireAdmin, async (req, res) => {
+  router.put('/floors/:id', requireFinanceAccess, async (req, res) => {
     const floorId = Number(req.params.id);
     const existing = await db.get(
       'SELECT * FROM floors WHERE id = $1 AND project_id = $2',
@@ -170,7 +170,7 @@ export function createProjectRouter(db) {
     res.json({ project: req.project, floors, allocations });
   });
 
-  router.put('/budget-allocations', requireAdmin, async (req, res) => {
+  router.put('/budget-allocations', requireFinanceAccess, async (req, res) => {
     const items = Array.isArray(req.body.allocations) ? req.body.allocations : [];
     for (const item of items) {
       const catId = Number(item.category_id);
@@ -202,7 +202,7 @@ export function createProjectRouter(db) {
     res.json({ updated: true });
   });
 
-  router.put('/stages/:id', requireAdmin, async (req, res) => {
+  router.put('/stages/:id', requireEngineeringAccess, async (req, res) => {
     const stageId = Number(req.params.id);
     const existing = await db.get(
       'SELECT * FROM construction_stages WHERE id = $1 AND project_id = $2',
