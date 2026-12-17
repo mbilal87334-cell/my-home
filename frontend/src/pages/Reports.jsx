@@ -100,8 +100,8 @@ export default function Reports({ floors = [], lang }) {
                 onClick={() => setType(rt.id)}
                 className={`rounded-xl px-3.5 py-2 text-xs font-medium transition ${
                   type === rt.id
-                    ? 'bg-[#0071E3] text-white shadow-xs'
-                    : 'bg-[#F5F5F7] text-[#424245] hover:bg-[#E5E5EA]'
+                    ? 'bg-[#0F172A] text-white shadow-xs'
+                    : 'bg-slate-100 text-[#475569] hover:bg-slate-200'
                 }`}
               >
                 {L(rt.en, rt.ta)}

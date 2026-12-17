@@ -2,12 +2,14 @@ import { useEffect, useState, useCallback } from 'react';
 import { History, RefreshCw } from 'lucide-react';
 import { api } from '../services/api';
 import { useLabel } from '../i18n/translations';
-import { Button, EmptyState, PageHeader, SectionCard } from '../components/ui';
+import { Button, EmptyState, PageHeader, SectionCard, TablePagination } from '../components/ui';
 
 export default function ActivityHistory({ lang }) {
   const L = useLabel(lang);
   const [logs, setLogs] = useState([]);
   const [filter, setFilter] = useState('');
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
   const [loading, setLoading] = useState(true);
   const [errMsg, setErrMsg] = useState('');
 
@@ -78,34 +80,37 @@ export default function ActivityHistory({ lang }) {
             description="Actions taken across the ERP appear here with user attribution and timestamps."
           />
         ) : (
-          <div className="divide-y divide-black/[0.06] max-h-[65vh] overflow-y-auto">
-            {filtered.map((l) => (
-              <div key={l.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span
-                      className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        l.action === 'DELETE'
-                          ? 'bg-red-50 text-red-700'
-                          : l.action === 'CREATE'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : l.action === 'BACKUP' || l.action === 'RESTORE'
-                              ? 'bg-purple-50 text-purple-700'
-                              : 'bg-blue-50 text-[#0071E3]'
-                      }`}
-                    >
-                      {l.action}
-                    </span>
-                    <span className="text-[11px] font-semibold uppercase text-[#6E6E73]">{l.entity_type}</span>
-                    <p className="text-xs sm:text-sm font-medium text-[#0B162C]">{l.summary}</p>
+          <>
+            <div className="divide-y divide-[#E2E8F0]">
+              {filtered.slice((page - 1) * pageSize, page * pageSize).map((l) => (
+                <div key={l.id} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span
+                        className={`rounded-md px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          l.action === 'DELETE'
+                            ? 'bg-red-50 text-red-700'
+                            : l.action === 'CREATE'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : l.action === 'BACKUP' || l.action === 'RESTORE'
+                                ? 'bg-indigo-50 text-indigo-700'
+                                : 'bg-slate-100 text-[#0F172A]'
+                        }`}
+                      >
+                        {l.action}
+                      </span>
+                      <span className="text-[11px] font-semibold uppercase text-[#64748B]">{l.entity_type}</span>
+                      <p className="text-xs sm:text-sm font-medium text-[#0F172A]">{l.summary}</p>
+                    </div>
+                  </div>
+                  <div className="text-[11px] text-[#64748B] shrink-0 tabular-nums">
+                    {l.user_name || 'System'} • {new Date(l.created_at).toLocaleString('en-IN')}
                   </div>
                 </div>
-                <div className="text-[11px] text-[#6E6E73] shrink-0 tabular-nums">
-                  {l.user_name || 'System'} • {new Date(l.created_at).toLocaleString('en-IN')}
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+            <TablePagination page={page} pageSize={pageSize} totalItems={filtered.length} onPageChange={setPage} />
+          </>
         )}
       </SectionCard>
     </div>

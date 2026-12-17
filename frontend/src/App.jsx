@@ -699,6 +699,7 @@ export default function App() {
           key={`dash-${activeProjectId}`}
           dashboard={dashboard}
           analytics={analytics}
+          user={user}
           lang={lang}
           loading={coreLoading}
           onNavigate={navigateAdminTab}

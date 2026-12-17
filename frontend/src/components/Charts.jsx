@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { formatINR, formatLakhs } from '../utils/format';
 
-export function MonthlyBarChart({ data = [], emptyText = 'No monthly expense data recorded yet.' }) {
+export function MonthlyBarChart({ data = [], emptyText = 'No expense data recorded yet.' }) {
   const [hovered, setHovered] = useState(null);
 
   if (!data.length) {
     return (
-      <div className="flex h-56 items-center justify-center rounded-2xl bg-[#F5F5F7]/70 text-xs sm:text-sm text-[#86868B] px-4 text-center">
+      <div className="flex h-56 items-center justify-center rounded-2xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] text-xs sm:text-sm text-[#64748B] px-4 text-center">
         {emptyText}
       </div>
     );
@@ -16,27 +16,27 @@ export function MonthlyBarChart({ data = [], emptyText = 'No monthly expense dat
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#6E6E73]">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[#64748B]">
+        <div className="flex flex-wrap items-center gap-3.5">
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[#0071E3]" /> Materials
+            <span className="h-2.5 w-2.5 rounded-xs bg-[#0F172A]" /> Materials
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[#34C759]" /> Labour
+            <span className="h-2.5 w-2.5 rounded-xs bg-[#059669]" /> Labour
           </span>
           <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 w-2.5 rounded-xs bg-[#FF9500]" /> Work & Other
+            <span className="h-2.5 w-2.5 rounded-xs bg-[#64748B]" /> Work & Other
           </span>
         </div>
         {hovered && (
-          <div className="rounded-lg bg-[#1D1D1F] px-2.5 py-1 text-[11px] font-medium text-white tabular-nums">
+          <div className="rounded-lg bg-[#0F172A] border border-slate-700 px-2.5 py-1 text-[11px] font-medium text-white tabular-nums shadow-sm animate-fade-up">
             {hovered.month}: {formatINR(hovered.total_spent)} (Paid {formatINR(hovered.total_paid)})
           </div>
         )}
       </div>
 
       <div className="overflow-x-auto pb-1">
-        <div className="flex min-w-[320px] items-end gap-2.5 sm:gap-3 h-52 pt-4 px-1 border-b border-[#E5E5EA]">
+        <div className="flex min-w-[320px] items-end gap-2.5 sm:gap-3 h-52 pt-4 px-1 border-b border-[#E2E8F0]">
           {data.map((item) => {
             const totalH = Math.max(4, Math.round((item.total_spent / maxVal) * 165));
             const matH = item.total_spent > 0 ? Math.round((item.material_amount / item.total_spent) * totalH) : 0;
@@ -50,18 +50,18 @@ export function MonthlyBarChart({ data = [], emptyText = 'No monthly expense dat
                 onMouseLeave={() => setHovered(null)}
                 className="flex flex-1 min-w-[44px] flex-col items-center gap-1.5 group cursor-pointer"
               >
-                <span className="text-[10px] font-medium text-[#6E6E73] opacity-85 group-hover:opacity-100 tabular-nums">
+                <span className="text-[10px] font-semibold text-[#64748B] opacity-85 group-hover:opacity-100 group-hover:text-[#0F172A] tabular-nums transition">
                   {formatLakhs(item.total_spent)}
                 </span>
                 <div
-                  className="w-7 sm:w-9 rounded-t-lg overflow-hidden flex flex-col-reverse transition-transform group-hover:scale-105"
+                  className="w-7 sm:w-9 rounded-t-lg overflow-hidden flex flex-col-reverse transition-all duration-300 group-hover:scale-105 group-hover:shadow-md"
                   style={{ height: `${totalH}px` }}
                 >
-                  <div style={{ height: `${matH}px` }} className="bg-[#0071E3] w-full" />
-                  <div style={{ height: `${labH}px` }} className="bg-[#34C759] w-full" />
-                  <div style={{ height: `${othH}px` }} className="bg-[#FF9500] w-full" />
+                  <div style={{ height: `${matH}px` }} className="bg-[#0F172A] w-full transition-all duration-500" />
+                  <div style={{ height: `${labH}px` }} className="bg-[#059669] w-full transition-all duration-500" />
+                  <div style={{ height: `${othH}px` }} className="bg-[#64748B] w-full transition-all duration-500" />
                 </div>
-                <span className="text-[11px] font-medium text-[#6E6E73] tabular-nums">{item.month}</span>
+                <span className="text-[11px] font-medium text-[#64748B] tabular-nums">{item.month}</span>
               </div>
             );
           })}
@@ -96,7 +96,7 @@ export function PeriodExpenseChart({
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-1.5">
+      <div className="inline-flex flex-wrap items-center gap-1 rounded-xl bg-slate-100 p-1">
         {[
           { id: 'daily', label: 'Daily' },
           { id: 'weekly', label: 'Weekly' },
@@ -107,10 +107,10 @@ export function PeriodExpenseChart({
             key={opt.id}
             type="button"
             onClick={() => setGranularity(opt.id)}
-            className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+            className={`rounded-lg px-3 py-1 text-[11px] font-semibold transition ${
               granularity === opt.id
-                ? 'bg-[#0B162C] text-[#F3D88B]'
-                : 'bg-[#F5F5F7] text-[#6E6E73] hover:text-[#0B162C]'
+                ? 'bg-[#0F172A] text-white shadow-xs'
+                : 'text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
             {opt.label}
@@ -125,7 +125,7 @@ export function PeriodExpenseChart({
 export function FloorSpendingChart({ floors = [], lang = 'en' }) {
   if (!floors.length) {
     return (
-      <div className="flex h-48 items-center justify-center rounded-2xl bg-[#F5F5F7]/70 text-xs text-[#86868B]">
+      <div className="flex h-48 items-center justify-center rounded-2xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] text-xs text-[#64748B]">
         No floor data available.
       </div>
     );
@@ -138,15 +138,15 @@ export function FloorSpendingChart({ floors = [], lang = 'en' }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-4 text-xs text-[#6E6E73]">
+      <div className="flex flex-wrap items-center gap-4 text-xs text-[#64748B]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-xs bg-[#0071E3]" /> Materials
+          <span className="h-2.5 w-2.5 rounded-xs bg-[#0F172A]" /> Materials
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-xs bg-[#34C759]" /> Labour
+          <span className="h-2.5 w-2.5 rounded-xs bg-[#059669]" /> Labour
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-xs bg-[#FF9500]" /> Work & Other
+          <span className="h-2.5 w-2.5 rounded-xs bg-[#64748B]" /> Work & Other
         </span>
       </div>
 
@@ -162,25 +162,27 @@ export function FloorSpendingChart({ floors = [], lang = 'en' }) {
             lang === 'ta' ? fl.name_ta : lang === 'bi' ? `${fl.name_en} • ${fl.name_ta}` : fl.name_en;
 
           return (
-            <div key={fl.floor_id} className="space-y-1.5">
+            <div key={fl.floor_id} className="space-y-1.5 group">
               <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
-                <span className="font-semibold text-[#1D1D1F] truncate">{label}</span>
-                <span className="tabular-nums text-[#424245]">
-                  <strong className="text-[#1D1D1F]">{formatINR(total)}</strong>
-                  <span className="text-[#86868B]"> / {formatLakhs(alloc)}</span>
+                <span className="font-semibold text-[#0F172A] truncate">{label}</span>
+                <span className="tabular-nums text-[#64748B]">
+                  <strong className="text-[#0F172A]">{formatINR(total)}</strong>
+                  <span> / {formatLakhs(alloc)}</span>
                 </span>
               </div>
-              <div className="relative h-3.5 w-full rounded-full bg-[#F2F2F7] overflow-hidden flex">
+              <div
+                className="relative h-3.5 w-full rounded-full bg-slate-100 overflow-hidden flex"
+                title={`${fl.name_en}: Spent ${formatINR(total)} / Budget ${formatINR(alloc)}`}
+              >
                 {alloc > 0 && (
                   <div
-                    className="absolute top-0 bottom-0 border-r-2 border-dashed border-[#86868B]/60 z-10 pointer-events-none"
+                    className="absolute top-0 bottom-0 border-r-2 border-dashed border-slate-500/70 z-10 pointer-events-none"
                     style={{ width: `${Math.min(100, allocW)}%` }}
-                    title={`Floor Budget: ${formatINR(alloc)}`}
                   />
                 )}
-                <div style={{ width: `${matW}%` }} className="h-full bg-[#0071E3]" />
-                <div style={{ width: `${labW}%` }} className="h-full bg-[#34C759]" />
-                <div style={{ width: `${othW}%` }} className="h-full bg-[#FF9500]" />
+                <div style={{ width: `${matW}%` }} className="h-full bg-[#0F172A] transition-all duration-500" />
+                <div style={{ width: `${labW}%` }} className="h-full bg-[#059669] transition-all duration-500" />
+                <div style={{ width: `${othW}%` }} className="h-full bg-[#64748B] transition-all duration-500" />
               </div>
             </div>
           );
@@ -193,11 +195,11 @@ export function FloorSpendingChart({ floors = [], lang = 'en' }) {
 export function BudgetBurnDownChart({
   data = [],
   totalBudget = 6500000,
-  emptyText = 'Add expenses to visualize remaining ₹65L budget trajectory.',
+  emptyText = 'Add expenses to visualize remaining budget trajectory.',
 }) {
   if (!data.length) {
     return (
-      <div className="flex h-56 items-center justify-center rounded-2xl bg-[#F5F5F7]/70 text-xs sm:text-sm text-[#86868B] px-4 text-center">
+      <div className="flex h-56 items-center justify-center rounded-2xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] text-xs sm:text-sm text-[#64748B] px-4 text-center">
         {emptyText}
       </div>
     );
@@ -223,12 +225,12 @@ export function BudgetBurnDownChart({
 
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap items-center gap-5 text-xs text-[#6E6E73]">
+      <div className="flex flex-wrap items-center gap-5 text-xs text-[#64748B]">
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#34C759]" /> Remaining Budget
+          <span className="h-2.5 w-2.5 rounded-full bg-[#059669]" /> Remaining Budget
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#0071E3]" /> Cumulative Spent
+          <span className="h-2.5 w-2.5 rounded-full bg-[#0F172A]" /> Cumulative Spent
         </span>
       </div>
       <div className="overflow-x-auto">
@@ -238,8 +240,8 @@ export function BudgetBurnDownChart({
             const val = maxY * frac;
             return (
               <g key={frac}>
-                <line x1={padX} y1={y} x2={width - padX} y2={y} stroke="#E5E5EA" strokeDasharray="3 3" />
-                <text x={padX - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#86868B">
+                <line x1={padX} y1={y} x2={width - padX} y2={y} stroke="#E2E8F0" strokeDasharray="3 3" />
+                <text x={padX - 6} y={y + 4} textAnchor="end" fontSize="10" fill="#64748B">
                   {formatLakhs(val)}
                 </text>
               </g>
@@ -247,19 +249,19 @@ export function BudgetBurnDownChart({
           })}
           {points.length > 1 && (
             <>
-              <path d={remPath} fill="none" stroke="#34C759" strokeWidth="2.5" strokeLinecap="round" />
-              <path d={spentPath} fill="none" stroke="#0071E3" strokeWidth="2.5" strokeLinecap="round" />
+              <path d={remPath} fill="none" stroke="#059669" strokeWidth="2.5" strokeLinecap="round" />
+              <path d={spentPath} fill="none" stroke="#0F172A" strokeWidth="2.5" strokeLinecap="round" />
             </>
           )}
           {points.map((p) => (
             <g key={p.month}>
-              <circle cx={p.x} cy={p.yRem} r="4.5" fill="#34C759" stroke="#FFFFFF" strokeWidth="1.5">
+              <circle cx={p.x} cy={p.yRem} r="4.5" fill="#059669" stroke="#FFFFFF" strokeWidth="1.5">
                 <title>{`${p.month} Remaining: ${formatINR(p.remaining_budget)}`}</title>
               </circle>
-              <circle cx={p.x} cy={p.ySpent} r="4.5" fill="#0071E3" stroke="#FFFFFF" strokeWidth="1.5">
+              <circle cx={p.x} cy={p.ySpent} r="4.5" fill="#0F172A" stroke="#FFFFFF" strokeWidth="1.5">
                 <title>{`${p.month} Cumulative Spent: ${formatINR(p.cumulative_spent)}`}</title>
               </circle>
-              <text x={p.x} y={height - 4} textAnchor="middle" fontSize="10" fill="#6E6E73">
+              <text x={p.x} y={height - 4} textAnchor="middle" fontSize="10" fill="#64748B">
                 {p.month}
               </text>
             </g>
@@ -274,7 +276,7 @@ export function CategoryBreakdownBars({ categories = [], lang = 'en' }) {
   const active = categories.filter((c) => c.actual_spent > 0).sort((a, b) => b.actual_spent - a.actual_spent);
   if (!active.length) {
     return (
-      <div className="flex h-48 items-center justify-center rounded-2xl bg-[#F5F5F7]/70 text-xs sm:text-sm text-[#86868B]">
+      <div className="flex h-48 items-center justify-center rounded-2xl bg-[#F8FAFC] border border-dashed border-[#CBD5E1] text-xs sm:text-sm text-[#64748B]">
         No category expenses recorded yet.
       </div>
     );
@@ -292,23 +294,23 @@ export function CategoryBreakdownBars({ categories = [], lang = 'en' }) {
         return (
           <div key={c.category_id} className="space-y-1">
             <div className="flex items-center justify-between gap-2 text-xs">
-              <span className="font-medium text-[#1D1D1F] truncate">{label}</span>
-              <span className="font-semibold text-[#1D1D1F] tabular-nums shrink-0">
+              <span className="font-medium text-[#0F172A] truncate">{label}</span>
+              <span className="font-semibold text-[#0F172A] tabular-nums shrink-0">
                 {formatINR(c.actual_spent)}{' '}
-                <span className="font-normal text-[#86868B]">({c.share_of_spent_pct}%)</span>
+                <span className="font-normal text-[#64748B]">({c.share_of_spent_pct}%)</span>
               </span>
             </div>
-            <div className="relative h-3 w-full rounded-full bg-[#F2F2F7] overflow-hidden">
+            <div className="relative h-3 w-full rounded-full bg-slate-100 overflow-hidden">
               {c.estimated_budget > 0 && (
                 <div
-                  className="absolute top-0 bottom-0 border-r-2 border-dashed border-[#86868B]/60 z-10"
+                  className="absolute top-0 bottom-0 border-r-2 border-dashed border-slate-400 z-10"
                   style={{ width: `${estPct}%` }}
                   title={`Target allocation: ${formatINR(c.estimated_budget)}`}
                 />
               )}
               <div
-                className="h-full rounded-full transition-all duration-300"
-                style={{ width: `${spentPct}%`, backgroundColor: c.color_hex || '#0071E3' }}
+                className="h-full rounded-full transition-all duration-500"
+                style={{ width: `${spentPct}%`, backgroundColor: c.color_hex || '#059669' }}
               />
             </div>
           </div>
@@ -321,10 +323,10 @@ export function CategoryBreakdownBars({ categories = [], lang = 'en' }) {
 export function MaterialVsLabourRing({ material = 0, labour = 0, work = 0, other = 0 }) {
   const total = material + labour + work + other;
   const segments = [
-    { label: 'Materials', value: material, color: '#0071E3' },
-    { label: 'Labour', value: labour, color: '#34C759' },
-    { label: 'Work Contracts', value: work, color: '#FF9500' },
-    { label: 'Other', value: other, color: '#AF52DE' },
+    { label: 'Materials', value: material, color: '#0F172A' },
+    { label: 'Labour', value: labour, color: '#059669' },
+    { label: 'Work Contracts', value: work, color: '#64748B' },
+    { label: 'Other', value: other, color: '#D97706' },
   ];
 
   const radius = 56;
@@ -335,7 +337,7 @@ export function MaterialVsLabourRing({ material = 0, labour = 0, work = 0, other
     <div className="flex flex-col sm:flex-row items-center gap-6">
       <div className="relative h-36 w-36 shrink-0">
         <svg viewBox="0 0 140 140" className="h-full w-full -rotate-90">
-          <circle cx="70" cy="70" r={radius} fill="none" stroke="#F2F2F7" strokeWidth="16" />
+          <circle cx="70" cy="70" r={radius} fill="none" stroke="#E2E8F0" strokeWidth="16" />
           {total > 0 &&
             segments.map((seg) => {
               if (seg.value <= 0) return null;
@@ -358,8 +360,8 @@ export function MaterialVsLabourRing({ material = 0, labour = 0, work = 0, other
             })}
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
-          <span className="text-[11px] text-[#86868B]">Total Spent</span>
-          <span className="text-xs font-bold text-[#1D1D1F] tabular-nums">{formatLakhs(total)}</span>
+          <span className="text-[11px] text-[#64748B]">Total Spent</span>
+          <span className="font-display text-xs font-bold text-[#0F172A] tabular-nums">{formatLakhs(total)}</span>
         </div>
       </div>
 
@@ -370,11 +372,11 @@ export function MaterialVsLabourRing({ material = 0, labour = 0, work = 0, other
             <div key={seg.label} className="flex items-center justify-between text-xs sm:text-sm">
               <div className="flex items-center gap-2">
                 <span className="h-2.5 w-2.5 rounded-full shrink-0" style={{ backgroundColor: seg.color }} />
-                <span className="text-[#424245]">{seg.label}</span>
+                <span className="text-[#475569]">{seg.label}</span>
               </div>
               <div className="text-right tabular-nums">
-                <span className="font-semibold text-[#1D1D1F]">{formatINR(seg.value)}</span>
-                <span className="ml-1.5 text-[11px] text-[#86868B]">({pct}%)</span>
+                <span className="font-semibold text-[#0F172A]">{formatINR(seg.value)}</span>
+                <span className="ml-1.5 text-[11px] text-[#64748B]">({pct}%)</span>
               </div>
             </div>
           );

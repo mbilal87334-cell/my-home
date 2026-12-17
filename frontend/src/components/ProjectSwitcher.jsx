@@ -57,8 +57,8 @@ export default function ProjectSwitcher({
               {current?.project_name || 'Select House'}
             </span>
           </div>
-          <div className="flex items-center gap-1.5 text-[10.5px] text-[#6E6E73] truncate tabular-nums">
-            <span className="font-semibold text-[#0071E3]">
+          <div className="flex items-center gap-1.5 text-[10.5px] text-[#64748B] truncate tabular-nums">
+            <span className="font-semibold text-emerald-600">
               {formatINRCompact(current?.total_budget || 6500000)}
             </span>
             <span>•</span>
@@ -80,7 +80,7 @@ export default function ProjectSwitcher({
                 setOpen(false);
                 onOpenOverview?.();
               }}
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#0071E3] hover:underline"
+              className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-600 hover:underline"
             >
               <Globe2 className="h-3 w-3" /> All Overview
             </button>
@@ -151,7 +151,7 @@ export default function ProjectSwitcher({
                 setOpen(false);
                 onAddNewHouse?.();
               }}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0071E3] px-3 h-8 text-xs font-semibold text-white hover:bg-[#0062C4]"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3 h-8 text-xs font-semibold text-white hover:bg-emerald-700"
             >
               <Plus className="h-3.5 w-3.5" /> Add House
             </button>

@@ -61,9 +61,9 @@ export default function OwnerLayout({
   const mobileItems = MOBILE_BOTTOM.map((id) => OWNER_TABS.find((t) => t.id === id)).filter(Boolean);
 
   return (
-    <div className="min-h-screen bg-[#F4F6FA] text-[#0B162C] flex flex-col">
-      {/* Dedicated Navy & Gold Homeowner Header */}
-      <header className="sticky top-0 z-30 border-b border-[#C8A24D]/25 bg-[#0B162C] text-white shadow-sm">
+    <div className="min-h-screen bg-[#F8FAFC] text-[#111827] flex flex-col">
+      {/* Dedicated Deep Navy & Emerald Homeowner Header */}
+      <header className="sticky top-0 z-30 border-b border-slate-800 bg-[#0F172A] text-white shadow-sm">
         <div className="mx-auto max-w-[1320px] h-16 px-4 sm:px-6 flex items-center justify-between gap-2.5">
           {/* Brand + Owner House Selector */}
           <div className="flex items-center gap-3 min-w-0" ref={swRef}>
@@ -71,7 +71,7 @@ export default function OwnerLayout({
               <button
                 type="button"
                 onClick={() => projects.length > 1 && setSwitcherOpen((v) => !v)}
-                className={`flex items-center gap-2.5 rounded-2xl border border-[#C8A24D]/35 bg-white/[0.08] px-2.5 py-1.5 text-left transition min-w-0 max-w-[210px] sm:max-w-[280px] ${
+                className={`flex items-center gap-2.5 rounded-2xl border border-emerald-500/35 bg-white/[0.08] px-2.5 py-1.5 text-left transition min-w-0 max-w-[210px] sm:max-w-[280px] ${
                   projects.length > 1 ? 'hover:bg-white/[0.14] cursor-pointer' : 'cursor-default'
                 }`}
               >
@@ -80,11 +80,11 @@ export default function OwnerLayout({
                   <p className="text-xs sm:text-[13px] font-bold text-white truncate">
                     {project?.project_name || 'My House Portal'}
                   </p>
-                  <p className="text-[10.5px] text-[#E6C574] font-semibold truncate tabular-nums">
+                  <p className="text-[10.5px] text-emerald-400 font-semibold truncate tabular-nums">
                     Owner Portal • {formatINRCompact(project?.total_budget || 0)}
                   </p>
                 </div>
-                {projects.length > 1 && <ChevronDown className="h-4 w-4 text-[#E6C574] shrink-0" />}
+                {projects.length > 1 && <ChevronDown className="h-4 w-4 text-emerald-400 shrink-0" />}
               </button>
 
               {switcherOpen && projects.length > 1 && (
@@ -134,7 +134,7 @@ export default function OwnerLayout({
                   onClick={() => onTabChange(t.id)}
                   className={`relative inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 text-xs font-semibold transition ${
                     isActive
-                      ? 'bg-[#C8A24D] text-[#0B162C] shadow-xs'
+                      ? 'bg-emerald-600 text-white shadow-xs'
                       : 'text-slate-200 hover:text-white hover:bg-white/[0.06]'
                   }`}
                 >
@@ -211,7 +211,7 @@ export default function OwnerLayout({
       </main>
 
       {/* Mobile Fixed Bottom Navigation (Owner Tabs + Safe Area) */}
-      <nav className="fixed bottom-0 inset-x-0 z-30 flex lg:hidden items-center justify-around border-t border-[#C8A24D]/25 bg-[#0B162C]/95 backdrop-blur-xl text-white pt-1.5 px-1 safe-pb-nav">
+      <nav className="fixed bottom-0 inset-x-0 z-30 flex lg:hidden items-center justify-around border-t border-slate-800 bg-[#0F172A]/95 backdrop-blur-xl text-white pt-1.5 px-1 safe-pb-nav">
         {mobileItems.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -221,7 +221,7 @@ export default function OwnerLayout({
               type="button"
               onClick={() => onTabChange(item.id)}
               className={`relative flex flex-1 flex-col items-center justify-center gap-0.5 py-1 text-[10.5px] font-medium transition ${
-                isActive ? 'text-[#E6C574]' : 'text-slate-300'
+                isActive ? 'text-emerald-400' : 'text-slate-300'
               }`}
             >
               <Icon className="h-4.5 w-4.5" />

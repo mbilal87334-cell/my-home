@@ -19,22 +19,46 @@ import {
   ClipboardCheck,
   CalendarClock,
   MessageCircle,
-  X,
   Truck,
   UserPlus,
   CreditCard,
   AlertTriangle,
+  Camera,
+  Calendar,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { formatINR, formatDateDisplay, currentMonthISO } from '../utils/format';
 import { useLabel } from '../i18n/translations';
-import { FloorSpendingChart, MaterialVsLabourRing, PeriodExpenseChart } from '../components/Charts';
-import { Button, EmptyState, KpiCard, Modal, PageHeader, SectionCard, StatusBadge } from '../components/ui';
+import {
+  FloorSpendingChart,
+  MaterialVsLabourRing,
+  PeriodExpenseChart,
+  CategoryBreakdownBars,
+} from '../components/Charts';
+import UpdatePhoto from '../components/UpdatePhoto';
+import {
+  Button,
+  EmptyState,
+  KpiCard,
+  Modal,
+  SectionCard,
+  SkeletonBox,
+  StatTile,
+  StatusBadge,
+} from '../components/ui';
 import { api, fetchProtectedBlob } from '../services/api';
+
+function getGreeting() {
+  const hr = new Date().getHours();
+  if (hr < 12) return 'Good morning';
+  if (hr < 17) return 'Good afternoon';
+  return 'Good evening';
+}
 
 export default function Dashboard({
   dashboard,
   analytics,
+  user,
   lang,
   loading = false,
   onNavigate,
@@ -48,15 +72,32 @@ export default function Dashboard({
   const [editingStages, setEditingStages] = useState(false);
   const [savingStageId, setSavingStageId] = useState(null);
   const [previewBill, setPreviewBill] = useState(null);
+  const [recentPhotos, setRecentPhotos] = useState([]);
+
+  useEffect(() => {
+    let active = true;
+    if (!dashboard?.project?.id) return () => { active = false; };
+    api
+      .getUpdates(true)
+      .then((res) => {
+        if (active) setRecentPhotos(res.updates || []);
+      })
+      .catch(() => {
+        if (active) setRecentPhotos([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, [dashboard?.project?.id]);
 
   if (!dashboard) {
     return (
-      <div className="space-y-4">
+      <div className="space-y-5">
         <div className="erp-card p-6 sm:p-8 text-center space-y-3">
-          <p className="text-sm font-medium text-[#5A657D]">
+          <p className="text-sm font-medium text-[#64748B]">
             {loading
               ? L('Loading house construction dashboard...', 'வீடு கட்டுமான முகப்பு ஏற்றப்படுகிறது...')
-              : L('Dashboard data did not arrive yet.', 'டாஷ்போர்ட் விவரங்கள் இன்னும் கிடைக்கவில்லை.')}
+              : L('Dashboard data did not arrive yet.', 'டாஷ்போ்ட் விவரங்கள் இன்னும் கிடைக்கவில்லை.')}
           </p>
           {!loading && onRefresh && (
             <Button size="sm" onClick={onRefresh}>
@@ -64,14 +105,19 @@ export default function Dashboard({
             </Button>
           )}
         </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {[1, 2, 3].map((k) => (
-            <div key={k} className="erp-card h-28 animate-pulse bg-white/70" />
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          {[1, 2, 3, 4].map((k) => (
+            <SkeletonBox key={k} className="h-32" />
           ))}
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+          <SkeletonBox className="h-64" />
+          <SkeletonBox className="h-64" />
         </div>
       </div>
     );
   }
+
   const {
     project,
     kpis,
@@ -81,6 +127,13 @@ export default function Dashboard({
     upcoming_payments = [],
     floor_breakdown = [],
   } = dashboard;
+
+  const activeStage =
+    stages.find((s) => Number(s.completion_pct) > 0 && Number(s.completion_pct) < 100) ||
+    stages[0] ||
+    null;
+
+  const completedStagesCount = stages.filter((s) => Number(s.completion_pct) === 100).length;
 
   const handleStageChange = async (stageId, completion_pct) => {
     setSavingStageId(stageId);
@@ -103,22 +156,40 @@ export default function Dashboard({
     setPreviewBill(null);
   };
 
+  const todayFormatted = new Date().toLocaleDateString('en-IN', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+
   return (
     <div className="space-y-6">
-      <PageHeader
-        eyebrow={
-          <>
-            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
-            {L('Construction Exclusive • Land Cost Excluded', 'கட்டுமான பட்ஜெட் மட்டும் • நிலம் தவிர')}
-          </>
-        }
-        title={L('Construction ERP Dashboard', 'கட்டுமான ERP முகப்பு')}
-        subtitle={L(
-          'Ground Floor • First Floor • Second Floor • Common Construction Expenses',
-          'தரை தளம் • முதல் தளம் • இரண்டாம் தளம் • பொது கட்டுமான செலவுகள்'
-        )}
-        actions={
-          <>
+      {/* Top SaaS Welcome Hero Strip */}
+      <div className="erp-card p-5 sm:p-6 animate-fade-up">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1.5 min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
+                {project.project_code || 'MDH'} • {project.status}
+              </span>
+              <span className="inline-flex items-center gap-1 text-xs text-[#64748B]">
+                <Calendar className="h-3.5 w-3.5" /> {todayFormatted}
+              </span>
+            </div>
+            <h1 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[#0F172A] truncate">
+              {getGreeting()}, {user?.full_name || 'Administrator'}
+            </h1>
+            <p className="text-xs sm:text-sm text-[#64748B]">
+              {L(
+                `Managing ${project.project_name} • Construction Exclusive (Land Cost Excluded)`,
+                `${project.project_name} • கட்டுமான பட்ஜெட் (நிலம் தவிர)`
+              )}
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <input
               type="month"
               value={selectedMonth || currentMonthISO()}
@@ -126,92 +197,15 @@ export default function Dashboard({
               className="apple-input !w-auto text-xs sm:text-sm"
               aria-label="Select Month"
             />
-            <Button onClick={onAddExpense}>
+            <Button variant="gold" onClick={onAddExpense}>
               <Plus className="h-4 w-4" />
               {L('Add Expense', 'செலவு சேர்')}
             </Button>
-          </>
-        }
-      />
-
-      {/* Dedicated 8 Quick Access Actions + Smart Feature Shortcuts */}
-      <SectionCard
-        title={L('Quick Access Actions', 'விரைவு செயல்கள்')}
-        subtitle={L('Complete everyday construction tasks in one click', 'ஒரே கிளிக்கில் கட்டுமான பணிகளை செய்யுங்கள்')}
-      >
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-          <Button variant="primary" className="justify-start" onClick={onAddExpense}>
-            <Plus className="h-4 w-4 text-[#E6C574]" />
-            <span>{L('+ Add Expense', '+ செலவு சேர்')}</span>
-          </Button>
-          <Button variant="secondary" className="justify-start" onClick={() => onNavigate('bills')}>
-            <Upload className="h-4 w-4 text-[#0071E3]" />
-            <span>{L('+ Upload Bill', '+ ரசீது பதிவேற்று')}</span>
-          </Button>
-          <Button
-            variant="secondary"
-            className="justify-start"
-            onClick={() => (onQuickAction ? onQuickAction('inventory', 'add-material') : onNavigate('inventory'))}
-          >
-            <Boxes className="h-4 w-4 text-emerald-700" />
-            <span>{L('+ Add Material', '+ பொருள் சேர்')}</span>
-          </Button>
-          <Button
-            variant="secondary"
-            className="justify-start"
-            onClick={() => (onQuickAction ? onQuickAction('labour', 'add-worker') : onNavigate('labour'))}
-          >
-            <UserPlus className="h-4 w-4 text-indigo-600" />
-            <span>{L('+ Add Worker', '+ தொழிலாளர் சேர்')}</span>
-          </Button>
-          <Button
-            variant="secondary"
-            className="justify-start"
-            onClick={() => (onQuickAction ? onQuickAction('suppliers', 'add-supplier') : onNavigate('suppliers'))}
-          >
-            <Truck className="h-4 w-4 text-amber-700" />
-            <span>{L('+ Add Supplier', '+ சப்ளையர் சேர்')}</span>
-          </Button>
-          <Button variant="secondary" className="justify-start" onClick={() => onNavigate('payments')}>
-            <CreditCard className="h-4 w-4 text-emerald-600" />
-            <span>{L('+ Record Payment', '+ கட்டணம் பதிவு')}</span>
-          </Button>
-          <Button variant="secondary" className="justify-start" onClick={() => onNavigate('reports')}>
-            <FileSpreadsheet className="h-4 w-4 text-[#0B162C]" />
-            <span>{L('View Reports', 'அறிக்கைகள்')}</span>
-          </Button>
-          <Button
-            variant="gold"
-            className="justify-start"
-            onClick={() => setEditingStages(true)}
-          >
-            <SlidersHorizontal className="h-4 w-4 text-[#0B162C]" />
-            <span>{L('Update Progress', 'முன்னேற்றம் மாற்று')}</span>
-          </Button>
+          </div>
         </div>
-        <div className="mt-2.5 flex flex-wrap gap-2">
-          <Button size="sm" variant="ghost" onClick={() => onNavigate('design3d')}>
-            <Box className="h-3.5 w-3.5" /> 3D Home View
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => onNavigate('assistant')}>
-            <Bot className="h-3.5 w-3.5" /> AI Copilot
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => onNavigate('dailyReports')}>
-            <FileText className="h-3.5 w-3.5" /> Daily Reports
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => onNavigate('tasks')}>
-            <CalendarClock className="h-3.5 w-3.5" /> Timeline Tasks
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => onNavigate('inspections')}>
-            <ClipboardCheck className="h-3.5 w-3.5" /> Quality & Safety
-          </Button>
-          <Button size="sm" variant="ghost" onClick={() => onNavigate('whatsapp')}>
-            <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Alerts
-          </Button>
-        </div>
-      </SectionCard>
+      </div>
 
-      {/* Budget Warning Notification */}
+      {/* Budget Warning Alert */}
       {(kpis.is_over_budget || Number(kpis.budget_used_pct) >= 85) && (
         <div
           className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
@@ -225,11 +219,11 @@ export default function Dashboard({
             <span>
               {kpis.is_over_budget
                 ? L(
-                    `Budget Overrun Alert: Spending has exceeded total construction budget by ${formatINR(Math.abs(kpis.remaining_budget))}.`,
+                    `Budget Overrun Alert: Spending exceeded construction budget by ${formatINR(Math.abs(kpis.remaining_budget))}.`,
                     `பட்ஜெட் எச்சரிக்கை: செலவு மொத்த பட்ஜெட்டை ${formatINR(Math.abs(kpis.remaining_budget))} தாண்டியுள்ளது.`
                   )
                 : L(
-                    `Budget Warning: ${kpis.budget_used_pct}% of construction budget has already been utilized.`,
+                    `Budget Warning: ${kpis.budget_used_pct}% of construction budget has been utilized.`,
                     `பட்ஜெட் எச்சரிக்கை: கட்டுமான பட்ஜெட்டில் ${kpis.budget_used_pct}% பயன்படுத்தப்பட்டுள்ளது.`
                   )}
             </span>
@@ -240,140 +234,257 @@ export default function Dashboard({
         </div>
       )}
 
-      {/* Budget Utilization Banner */}
-      <SectionCard>
-        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-4">
-          <div>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-[#9A7422]">
-              {L(`${formatINR(kpis.total_budget)} Construction Budget Utilization`, 'கட்டுமான பட்ஜெட் பயன்பாடு')}
-            </span>
-            <div className="mt-1 flex flex-wrap items-baseline gap-2.5">
-              <span className="text-2xl font-bold tabular-nums text-[#0B162C]">
-                {formatINR(kpis.total_amount_spent)}
-              </span>
-              <span className="text-sm text-[#5A657D] tabular-nums">
-                / {formatINR(kpis.total_budget)} ({kpis.budget_used_pct}%)
-              </span>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-2 sm:flex sm:flex-wrap gap-2.5 text-xs tabular-nums">
-            <div className="rounded-xl bg-emerald-50 border border-emerald-200/60 px-3 py-2 text-emerald-900">
-              <span className="text-[#5A657D] block text-[10px]">{L('Paid Amount', 'செலுத்தியது')}</span>
-              <span className="font-bold">{formatINR(kpis.total_paid)}</span>
-            </div>
-            <div className="rounded-xl bg-[#FBF7EC] border border-[#C8A24D]/40 px-3 py-2 text-[#8C6D1F]">
-              <span className="text-[#5A657D] block text-[10px]">{L('Partial Pending', 'பகுதி நிலுவை')}</span>
-              <span className="font-bold">{formatINR(kpis.partial_pending_amount)}</span>
-            </div>
-            <div className="rounded-xl bg-red-50 border border-red-200/60 px-3 py-2 text-red-900">
-              <span className="text-[#5A657D] block text-[10px]">{L('Unpaid + Labour', 'நிலுவை')}</span>
-              <span className="font-bold">{formatINR(kpis.unpaid_amount + kpis.labour_pending_balance)}</span>
-            </div>
-            {kpis.excluded_land_cost_total > 0 && (
-              <div className="rounded-xl bg-slate-100 border border-slate-200 px-3 py-2 text-slate-800">
-                <span className="text-[#5A657D] block text-[10px]">Land (Excluded)</span>
-                <span className="font-bold">{formatINR(kpis.excluded_land_cost_total)}</span>
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="h-3 w-full rounded-full bg-[#E8ECF3] overflow-hidden">
-          <div
-            className={`h-full rounded-full transition-all duration-500 ${
-              kpis.budget_used_pct > 100
-                ? 'bg-[#DC2626]'
-                : kpis.budget_used_pct > 85
-                ? 'bg-[#D97706]'
-                : 'bg-gradient-to-r from-[#0B162C] via-[#1D3564] to-[#C8A24D]'
-            }`}
-            style={{ width: `${Math.min(100, kpis.budget_used_pct)}%` }}
-          />
-        </div>
-      </SectionCard>
-
-      {/* Core KPI Cards */}
+      {/* Primary 4 Hero Statistics Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
         <KpiCard
-          title={L('Total Construction Budget', 'மொத்த கட்டுமான பட்ஜெட்')}
+          title={L('Total Budget', 'மொத்த கட்டுமான பட்ஜெட்')}
           value={formatINR(kpis.total_budget)}
-          subtitle={L('Land excluded • Status: ', 'நிலம் தவிர • நிலை: ') + project.status}
+          trend={project.status || 'Active'}
+          trendTone="neutral"
+          subtitle={L('Construction exclusive • Land excluded', 'நிலம் தவிர • கட்டுமானம் மட்டும்')}
           icon={Wallet}
-          tone="neutral"
+          tone="navy"
         />
         <KpiCard
-          title={L('Total Amount Spent', 'மொத்த செலவு')}
+          title={L('Total Spent', 'மொத்த செலவு')}
           value={formatINR(kpis.total_amount_spent)}
-          subtitle={`${kpis.budget_used_pct}% ${L('of budget used', 'பயன்படுத்தப்பட்டது')} • ${L('Month:', 'மாதம்:')} ${formatINR(kpis.monthly_expenses)}`}
+          trend={`${kpis.budget_used_pct}% used`}
+          trendTone={kpis.budget_used_pct > 95 ? 'negative' : kpis.budget_used_pct > 80 ? 'warning' : 'positive'}
+          subtitle={`${L('This month:', 'இந்த மாதம்:')} ${formatINR(kpis.monthly_expenses)}`}
           icon={TrendingUp}
           tone="blue"
         />
         <KpiCard
           title={L('Remaining Budget', 'மீதமுள்ள பட்ஜெட்')}
           value={formatINR(kpis.remaining_budget)}
-          subtitle={
-            kpis.remaining_budget < 0
-              ? L('Over Budget Warning!', 'பட்ஜெட் தாண்டியது!')
-              : `${(100 - kpis.budget_used_pct).toFixed(1)}% ${L('available', 'மீதம்')}`
-          }
+          trend={kpis.remaining_budget < 0 ? 'Over' : `${(100 - kpis.budget_used_pct).toFixed(1)}% left`}
+          trendTone={kpis.remaining_budget < 0 ? 'negative' : 'positive'}
+          subtitle={`${L('Total Paid:', 'செலுத்தியது:')} ${formatINR(kpis.total_paid)}`}
           icon={PiggyBank}
-          tone={kpis.remaining_budget < 0 ? 'red' : 'green'}
-          valueClass={kpis.remaining_budget < 0 ? 'text-[#FF3B30]' : 'text-[#1D1D1F]'}
-        />
-        <KpiCard
-          title={L('Total Paid', 'மொத்தம் செலுத்தியது')}
-          value={formatINR(kpis.total_paid)}
-          subtitle={`${L('Cash Remaining:', 'கையில் மீதம்:')} ${formatINR(kpis.cash_remaining)}`}
-          icon={CheckCircle2}
-          tone="green"
-        />
-        <KpiCard
-          title={L('Pending Amount', 'நிலுவைத் தொகை')}
-          value={formatINR(kpis.pending_payments)}
-          subtitle={`${L('Bills:', 'பில்கள்:')} ${formatINR(kpis.partial_pending_amount + kpis.unpaid_amount)} • ${L('Labour:', 'கூலி:')} ${formatINR(kpis.labour_pending_balance)}`}
-          icon={Clock3}
-          tone="amber"
-          valueClass={kpis.pending_payments > 0 ? 'text-red-600' : 'text-[#1D1D1F]'}
-        />
-        <KpiCard
-          title={L('Labour Expenses', 'தொழிலாளர் செலவு')}
-          value={formatINR(kpis.total_labour_expenses)}
-          subtitle={`${L('Workers:', 'தொழிலாளர்கள்:')} ${kpis.worker_count} • ${L('Pending:', 'பாக்கி:')} ${formatINR(kpis.labour_pending_balance)}`}
-          icon={HardHat}
-          tone="green"
-        />
-        <KpiCard
-          title={L('Material Expenses', 'பொருட்கள் செலவு')}
-          value={formatINR(kpis.total_material_expenses)}
-          subtitle={L('Cement, Steel, Sand, Jelly, Bricks...', 'சிமெண்ட், கம்பி, மணல், ஜல்லி...')}
-          icon={Boxes}
-          tone="blue"
+          tone={kpis.remaining_budget < 0 ? 'red' : 'emerald'}
+          valueClass={kpis.remaining_budget < 0 ? 'text-red-600' : 'text-[#0F172A]'}
         />
         <KpiCard
           title={L('Construction Progress', 'கட்டுமான முன்னேற்றம்')}
           value={`${kpis.construction_progress_pct}%`}
-          subtitle={`${stages.filter((s) => s.completion_pct === 100).length}/${stages.length} ${L('stages completed', 'நிலைகள் முடிந்தன')}`}
+          trend={`${completedStagesCount}/${stages.length} stages`}
+          trendTone="positive"
+          subtitle={activeStage ? `Active: ${L(activeStage.name_en, activeStage.name_ta)}` : 'Weighted completion'}
           icon={Layers}
-          tone="purple"
-        />
-        <KpiCard
-          title={L("Today's Expenses", 'இன்றைய செலவு')}
-          value={formatINR(kpis.today_expenses || 0)}
-          subtitle={`${L('Paid Today:', 'இன்று செலுத்தியது:')} ${formatINR(kpis.today_paid || 0)}`}
-          icon={CalendarCheck}
-          tone="blue"
-        />
-        <KpiCard
-          title={L("This Month's Expenses", 'இந்த மாத செலவு')}
-          value={formatINR(kpis.monthly_expenses || 0)}
-          subtitle={`${L('Total Bills:', 'மொத்த ரசீதுகள்:')} ${kpis.bill_count || 0}`}
-          icon={FileText}
-          tone="neutral"
+          tone="emerald"
         />
       </div>
 
-      {/* Charts Row: Daily/Weekly/Monthly/Yearly Expense Chart + Floor-wise Spending Chart */}
+      {/* Compact Secondary KPI Strip */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        <StatTile label={L("Today's Expenses", 'இன்றைய செலவு')} value={formatINR(kpis.today_expenses || 0)} tone="blue" />
+        <StatTile label={L("Month's Spend", 'மாத செலவு')} value={formatINR(kpis.monthly_expenses || 0)} />
+        <StatTile label={L('Total Paid', 'செலுத்தியது')} value={formatINR(kpis.total_paid)} tone="green" />
+        <StatTile label={L('Pending Payments', 'நிலுவை')} value={formatINR(kpis.pending_payments)} tone={kpis.pending_payments > 0 ? 'red' : 'green'} />
+        <StatTile label={L('Material Cost', 'பொருட்கள்')} value={formatINR(kpis.total_material_expenses)} />
+        <StatTile label={L('Labour Cost', 'தொழிலாளர்')} value={formatINR(kpis.total_labour_expenses)} tone="green" />
+      </div>
+
+      {/* Budget Utilization Progress Bar */}
+      <SectionCard>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+          <div>
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-emerald-700">
+              {L('Overall Budget Utilization', 'மொத்த பட்ஜெட் பயன்பாடு')}
+            </span>
+            <p className="text-xs text-[#64748B] mt-0.5 tabular-nums">
+              {formatINR(kpis.total_amount_spent)} spent of {formatINR(kpis.total_budget)} • Paid {formatINR(kpis.total_paid)} • Pending {formatINR(kpis.pending_payments)}
+            </p>
+          </div>
+          <span className="font-display text-sm font-bold text-[#0F172A] tabular-nums">{kpis.budget_used_pct}%</span>
+        </div>
+        <div className="h-3 w-full rounded-full bg-slate-100 overflow-hidden">
+          <div
+            className={`h-full rounded-full transition-all duration-700 ${
+              kpis.budget_used_pct > 100
+                ? 'bg-red-600'
+                : kpis.budget_used_pct > 85
+                  ? 'bg-amber-500'
+                  : 'bg-gradient-to-r from-[#0F172A] via-slate-700 to-[#059669]'
+            }`}
+            style={{ width: `${Math.min(100, kpis.budget_used_pct)}%` }}
+          />
+        </div>
+      </SectionCard>
+
+      {/* Quick Access Actions */}
+      <SectionCard
+        title={L('Quick Access Actions', 'விரைவு செயல்கள்')}
+        subtitle={L('Execute daily construction & accounting tasks in one click', 'அன்றாட பணிகளை ஒரே கிளிக்கில் செய்யுங்கள்')}
+      >
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <Button variant="gold" className="justify-start" onClick={onAddExpense}>
+            <Plus className="h-4 w-4" />
+            <span>{L('+ Add Expense', '+ செலவு சேர்')}</span>
+          </Button>
+          <Button variant="secondary" className="justify-start" onClick={() => onNavigate('bills')}>
+            <Upload className="h-4 w-4 text-emerald-600" />
+            <span>{L('+ Upload Bill', '+ ரசீது')}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            className="justify-start"
+            onClick={() => (onQuickAction ? onQuickAction('inventory', 'add-material') : onNavigate('inventory'))}
+          >
+            <Boxes className="h-4 w-4 text-[#0F172A]" />
+            <span>{L('+ Add Material', '+ பொருள்')}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            className="justify-start"
+            onClick={() => (onQuickAction ? onQuickAction('labour', 'add-worker') : onNavigate('labour'))}
+          >
+            <UserPlus className="h-4 w-4 text-[#0F172A]" />
+            <span>{L('+ Add Worker', '+ தொழிலாளர்')}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            className="justify-start"
+            onClick={() => (onQuickAction ? onQuickAction('suppliers', 'add-supplier') : onNavigate('suppliers'))}
+          >
+            <Truck className="h-4 w-4 text-[#0F172A]" />
+            <span>{L('+ Add Supplier', '+ சப்ளையர்')}</span>
+          </Button>
+          <Button variant="secondary" className="justify-start" onClick={() => onNavigate('payments')}>
+            <CreditCard className="h-4 w-4 text-emerald-600" />
+            <span>{L('+ Record Payment', '+ கட்டணம்')}</span>
+          </Button>
+          <Button variant="secondary" className="justify-start" onClick={() => onNavigate('reports')}>
+            <FileSpreadsheet className="h-4 w-4 text-[#0F172A]" />
+            <span>{L('View Reports', 'அறிக்கைகள்')}</span>
+          </Button>
+          <Button variant="primary" className="justify-start" onClick={() => setEditingStages(true)}>
+            <SlidersHorizontal className="h-4 w-4 text-emerald-400" />
+            <span>{L('Update Progress', 'முன்னேற்றம்')}</span>
+          </Button>
+        </div>
+        <div className="mt-3 pt-3 border-t border-[#E2E8F0] flex flex-wrap gap-2">
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('design3d')}>
+            <Box className="h-3.5 w-3.5" /> 3D Home View
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('rooms')}>
+            <Layers className="h-3.5 w-3.5" /> Room Progress
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('assistant')}>
+            <Bot className="h-3.5 w-3.5 text-emerald-600" /> AI Copilot
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('dailyReports')}>
+            <FileText className="h-3.5 w-3.5" /> Daily Reports
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('tasks')}>
+            <CalendarClock className="h-3.5 w-3.5" /> Timeline Tasks
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('inspections')}>
+            <ClipboardCheck className="h-3.5 w-3.5" /> Quality & Safety
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('whatsapp')}>
+            <MessageCircle className="h-3.5 w-3.5 text-emerald-600" /> WhatsApp Alerts
+          </Button>
+        </div>
+      </SectionCard>
+
+      {/* Floor Construction Progress Cards + Photos */}
+      <SectionCard
+        title={L('Construction Progress by Floor', 'தள வாரியான கட்டுமான முன்னேற்றம்')}
+        subtitle={
+          project.start_date || project.expected_end_date
+            ? `Schedule: ${project.start_date ? formatDateDisplay(project.start_date) : 'Started'} → ${
+                project.expected_end_date ? formatDateDisplay(project.expected_end_date) : 'Ongoing'
+              }`
+            : 'Ground Floor, First Floor, Second Floor & Common scope tracking'
+        }
+        action={
+          <button
+            type="button"
+            onClick={() => onNavigate('floors')}
+            className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline"
+          >
+            {L('All Floors', 'அனைத்து தளங்கள்')} <ArrowUpRight className="h-3.5 w-3.5" />
+          </button>
+        }
+      >
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4">
+          {floor_breakdown.map((fl) => {
+            const pct = fl.budget_allocation > 0 ? Math.min(100, fl.budget_used_pct) : 0;
+            const floorPhotos = recentPhotos.filter((u) => Number(u.floor_id) === Number(fl.floor_id)).slice(0, 3);
+            return (
+              <div
+                key={fl.floor_id}
+                className="rounded-2xl border border-[#E2E8F0] bg-[#F8FAFC] p-4 flex flex-col justify-between gap-3 hover:border-emerald-500/50 transition"
+              >
+                <div className="space-y-2.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h3 className="font-display text-sm font-bold text-[#0F172A] truncate">
+                        {L(fl.name_en, fl.name_ta)}
+                      </h3>
+                      <p className="text-[11px] text-[#64748B] truncate">
+                        Stage: {activeStage ? L(activeStage.name_en, activeStage.name_ta) : 'Active Construction'}
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-white border border-[#E2E8F0] px-2 py-0.5 text-[10.5px] font-bold tabular-nums text-[#0F172A] shrink-0">
+                      {fl.budget_used_pct}%
+                    </span>
+                  </div>
+
+                  <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        fl.budget_used_pct > 100 ? 'bg-red-600' : 'bg-emerald-600'
+                      }`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-[#64748B] tabular-nums">
+                    <span>Spent: <strong className="text-[#0F172A]">{formatINR(fl.total_expenses)}</strong></span>
+                    <span>Budget: {formatINR(fl.budget_allocation)}</span>
+                  </div>
+
+                  {(project.start_date || project.expected_end_date) && (
+                    <div className="text-[10.5px] text-[#64748B] flex items-center justify-between pt-1 border-t border-[#E2E8F0]">
+                      <span>Start: {project.start_date ? formatDateDisplay(project.start_date) : '—'}</span>
+                      <span>Est: {project.expected_end_date ? formatDateDisplay(project.expected_end_date) : '—'}</span>
+                    </div>
+                  )}
+                </div>
+
+                {floorPhotos.length > 0 && (
+                  <div className="flex items-center gap-1.5 pt-1">
+                    {floorPhotos.map((ph) => (
+                      <UpdatePhoto key={ph.id} update={ph} className="h-10 w-10 rounded-lg object-cover border border-white shadow-xs" />
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
+
+        {recentPhotos.length > 0 && (
+          <div className="mt-4 pt-4 border-t border-[#E2E8F0] flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 text-xs font-medium text-[#64748B]">
+              <Camera className="h-4 w-4 text-emerald-600" />
+              <span>Recent Construction Photos ({recentPhotos.length})</span>
+            </div>
+            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+              {recentPhotos.slice(0, 6).map((ph) => (
+                <UpdatePhoto key={ph.id} update={ph} className="h-12 w-12 rounded-xl object-cover border border-[#E2E8F0] shrink-0" />
+              ))}
+              <Button size="sm" variant="ghost" onClick={() => onNavigate('updates')}>
+                Gallery →
+              </Button>
+            </div>
+          </div>
+        )}
+      </SectionCard>
+
+      {/* Interactive Charts Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <SectionCard
           title={L('Expense Trend (Daily / Weekly / Monthly / Yearly)', 'செலவு போக்கு வரைபடம்')}
@@ -381,7 +492,7 @@ export default function Dashboard({
             <button
               type="button"
               onClick={() => onNavigate('analytics')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0071E3] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline"
             >
               {L('Full Analytics', 'முழு பகுப்பாய்வு')} <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
@@ -397,12 +508,12 @@ export default function Dashboard({
         </SectionCard>
 
         <SectionCard
-          title={L('Floor-wise Spending Chart', 'தள வாரியான செலவு வரைபடம்')}
+          title={L('Floor-wise Spending vs Allocation', 'தள வாரியான செலவு vs பட்ஜெட்')}
           action={
             <button
               type="button"
               onClick={() => onNavigate('floors')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0071E3] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline"
             >
               {L('Floor Details', 'முழு விவரம்')} <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
@@ -412,8 +523,8 @@ export default function Dashboard({
         </SectionCard>
       </div>
 
-      {/* Cost Split + Construction Stage Progress */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      {/* Category Breakdown + Material vs Labour + Stage Timeline */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <SectionCard title={L('Material vs Labour Split', 'பொருட்கள் vs கூலி பங்கு')}>
           <MaterialVsLabourRing
             material={kpis.total_material_expenses}
@@ -424,8 +535,23 @@ export default function Dashboard({
         </SectionCard>
 
         <SectionCard
-          title={L('Construction Stage Progress', 'கட்டுமான நிலை முன்னேற்றம்')}
-          subtitle={L(`Weighted completion: ${kpis.construction_progress_pct}%`, `மொத்த முன்னேற்றம்: ${kpis.construction_progress_pct}%`)}
+          title={L('Top Expense Categories', 'முக்கிய செலவு வகைகள்')}
+          action={
+            <button
+              type="button"
+              onClick={() => onNavigate('analytics')}
+              className="text-xs font-semibold text-emerald-600 hover:underline"
+            >
+              All Categories →
+            </button>
+          }
+        >
+          <CategoryBreakdownBars categories={(analytics?.category_breakdown || []).slice(0, 6)} lang={lang} />
+        </SectionCard>
+
+        <SectionCard
+          title={L('Stage Completion Timeline', 'கட்டுமான நிலைகள்')}
+          subtitle={L(`Weighted: ${kpis.construction_progress_pct}%`, `மொத்தம்: ${kpis.construction_progress_pct}%`)}
           action={
             <Button size="sm" variant="secondary" onClick={() => setEditingStages((v) => !v)}>
               <SlidersHorizontal className="h-3.5 w-3.5" />
@@ -435,12 +561,12 @@ export default function Dashboard({
         >
           <div className="space-y-2.5 max-h-64 overflow-y-auto pr-1">
             {stages.map((st) => (
-              <div key={st.id} className="rounded-xl bg-[#F5F5F7]/80 px-3.5 py-2.5">
+              <div key={st.id} className="rounded-xl bg-[#F8FAFC] border border-[#E2E8F0] px-3.5 py-2.5">
                 <div className="flex items-center justify-between text-xs mb-1.5">
-                  <span className="font-medium text-[#1D1D1F] truncate pr-2">
+                  <span className="font-medium text-[#0F172A] truncate pr-2">
                     {st.stage_order}. {L(st.name_en, st.name_ta)}
                   </span>
-                  <span className="font-semibold tabular-nums text-[#0071E3] shrink-0">{st.completion_pct}%</span>
+                  <span className="font-bold tabular-nums text-emerald-600 shrink-0">{st.completion_pct}%</span>
                 </div>
                 {editingStages ? (
                   <input
@@ -451,11 +577,11 @@ export default function Dashboard({
                     value={st.completion_pct}
                     disabled={savingStageId === st.id}
                     onChange={(e) => handleStageChange(st.id, e.target.value)}
-                    className="w-full accent-[#0071E3]"
+                    className="w-full accent-[#059669]"
                   />
                 ) : (
-                  <div className="h-1.5 w-full rounded-full bg-white overflow-hidden">
-                    <div className="h-full rounded-full bg-[#34C759]" style={{ width: `${st.completion_pct}%` }} />
+                  <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+                    <div className="h-full rounded-full bg-emerald-600 transition-all duration-500" style={{ width: `${st.completion_pct}%` }} />
                   </div>
                 )}
               </div>
@@ -472,7 +598,7 @@ export default function Dashboard({
             <button
               type="button"
               onClick={() => onNavigate('expenses')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0071E3] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline"
             >
               {L('View All', 'அனைத்தும்')} <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
@@ -485,23 +611,23 @@ export default function Dashboard({
               action={<Button size="sm" onClick={onAddExpense}>+ {L('Add First Expense', 'முதல் செலவு')}</Button>}
             />
           ) : (
-            <div className="divide-y divide-[#F2F2F7]">
+            <div className="divide-y divide-[#E2E8F0]">
               {recent_expenses.map((e) => (
                 <div key={e.id} className="py-2.5 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2">
                       <span
                         className="h-2 w-2 rounded-full shrink-0"
-                        style={{ backgroundColor: e.color_hex || '#0071E3' }}
+                        style={{ backgroundColor: e.color_hex || '#059669' }}
                       />
-                      <p className="text-sm font-medium text-[#1D1D1F] truncate">{e.item_name}</p>
+                      <p className="text-sm font-medium text-[#0F172A] truncate">{e.item_name}</p>
                     </div>
-                    <p className="text-[11px] text-[#86868B] mt-0.5 truncate">
+                    <p className="text-[11px] text-[#64748B] mt-0.5 truncate">
                       {formatDateDisplay(e.expense_date)} • {e.floor_name_en} • {L(e.category_name_en, e.category_name_ta)}
                     </p>
                   </div>
                   <div className="text-right shrink-0 space-y-0.5">
-                    <p className="text-sm font-semibold tabular-nums">{formatINR(e.total_amount)}</p>
+                    <p className="text-sm font-semibold tabular-nums text-[#0F172A]">{formatINR(e.total_amount)}</p>
                     <StatusBadge status={e.payment_status} />
                   </div>
                 </div>
@@ -516,7 +642,7 @@ export default function Dashboard({
             <button
               type="button"
               onClick={() => onNavigate('bills')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0071E3] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline"
             >
               {L('Bills Vault', 'அனைத்தும்')} <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
@@ -534,16 +660,16 @@ export default function Dashboard({
               }
             />
           ) : (
-            <div className="divide-y divide-[#F2F2F7]">
+            <div className="divide-y divide-[#E2E8F0]">
               {recent_bills.map((b) => (
                 <div key={b.id} className="py-2.5 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-[#0071E3]">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-50 text-emerald-600">
                       <FileText className="h-4 w-4" />
                     </div>
                     <div className="min-w-0">
-                      <p className="text-sm font-medium text-[#1D1D1F] truncate">{b.original_filename}</p>
-                      <p className="text-[11px] text-[#86868B] truncate">
+                      <p className="text-sm font-medium text-[#0F172A] truncate">{b.original_filename}</p>
+                      <p className="text-[11px] text-[#64748B] truncate">
                         {b.expense_item_name ? `${b.expense_item_name} (${formatINR(b.expense_total_amount)})` : 'Unlinked document'}
                       </p>
                     </div>
@@ -567,14 +693,14 @@ export default function Dashboard({
             <button
               type="button"
               onClick={() => onNavigate('calendar')}
-              className="text-xs font-semibold text-[#C8A24D] hover:underline"
+              className="text-xs font-semibold text-[#0F172A] hover:underline"
             >
               {L('Calendar', 'நாள்காட்டி')}
             </button>
             <button
               type="button"
               onClick={() => onNavigate('payments')}
-              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0071E3] hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 hover:underline"
             >
               {L('Manage Payments', 'கட்டணம்')} <ArrowUpRight className="h-3.5 w-3.5" />
             </button>
@@ -582,7 +708,7 @@ export default function Dashboard({
         }
       >
         {!upcoming_payments.length ? (
-          <p className="text-xs text-[#6E6E73] py-2">
+          <p className="text-xs text-[#64748B] py-2">
             {L('All recorded supplier bills and worker balances are up to date.', 'நிலுவைத் தொகை எதுவும் இல்லை.')}
           </p>
         ) : (
@@ -590,11 +716,11 @@ export default function Dashboard({
             {upcoming_payments.slice(0, 6).map((up, idx) => (
               <div
                 key={`${up.kind}-${up.id}-${idx}`}
-                className="rounded-xl border border-black/[0.06] bg-[#FAFAFB] px-3.5 py-2.5 flex items-center justify-between gap-2"
+                className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] px-3.5 py-2.5 flex items-center justify-between gap-2"
               >
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold text-[#0B162C] truncate">{up.title}</p>
-                  <p className="text-[11px] text-[#6E6E73]">
+                  <p className="text-xs font-semibold text-[#0F172A] truncate">{up.title}</p>
+                  <p className="text-[11px] text-[#64748B]">
                     {up.kind.toUpperCase()} • {formatDateDisplay(up.due_date)}
                     {up.is_overdue && <span className="ml-1 text-red-600 font-semibold">(Due)</span>}
                   </p>

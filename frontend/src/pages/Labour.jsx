@@ -4,7 +4,7 @@ import { api } from '../services/api';
 import { formatINR, formatDateDisplay, todayISO } from '../utils/format';
 import { useLabel } from '../i18n/translations';
 import ConfirmModal from '../components/ConfirmModal';
-import { PageHeader, SectionCard, StatTile, StatusBadge, Button, FormField, Modal, EmptyState } from '../components/ui';
+import { PageHeader, SectionCard, StatTile, StatusBadge, Button, FormField, Modal, EmptyState, TablePagination } from '../components/ui';
 
 const WORK_TYPES = [
   { en: 'Mason', ta: 'கொத்தனார்' },
@@ -26,6 +26,8 @@ export default function Labour({ floors = [], lang, onDataChanged, quickSignal, 
   const [attendance, setAttendance] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [subTab, setSubTab] = useState('workers');
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   const [loading, setLoading] = useState(true);
   const [bannerMsg, setBannerMsg] = useState('');
 
@@ -349,9 +351,12 @@ export default function Labour({ floors = [], lang, onDataChanged, quickSignal, 
           <button
             key={tab.id}
             type="button"
-            onClick={() => setSubTab(tab.id)}
+            onClick={() => {
+              setPage(1);
+              setSubTab(tab.id);
+            }}
             className={`rounded-lg px-3.5 py-2 text-xs font-medium transition ${
-              subTab === tab.id ? 'bg-[#1D1D1F] text-white shadow-xs' : 'text-[#6E6E73] hover:text-[#1D1D1F]'
+              subTab === tab.id ? 'bg-[#0F172A] text-white shadow-xs' : 'text-[#64748B] hover:text-[#0F172A]'
             }`}
           >
             {tab.label}
@@ -375,67 +380,70 @@ export default function Labour({ floors = [], lang, onDataChanged, quickSignal, 
               }
             />
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse text-sm">
-                <thead>
-                  <tr className="border-b border-[#E5E5EA] bg-[#F5F5F7]/70 text-[11px] font-semibold uppercase text-[#6E6E73]">
-                    <th className="py-3 px-4">Worker</th>
-                    <th className="py-3 px-4">Type & Floor</th>
-                    <th className="py-3 px-4 text-right">Daily Wage</th>
-                    <th className="py-3 px-4 text-right">Days</th>
-                    <th className="py-3 px-4 text-right">Earned</th>
-                    <th className="py-3 px-4 text-right">Paid (Adv+Wage)</th>
-                    <th className="py-3 px-4 text-right">Pending</th>
-                    <th className="py-3 px-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#F2F2F7]">
-                  {workers.map((w) => (
-                    <tr key={w.id} className="hover:bg-[#F5F5F7]/40 transition">
-                      <td className="py-3 px-4">
-                        <div className="font-medium text-[#1D1D1F]">{w.name}</div>
-                        {w.phone && <div className="text-[11px] text-[#86868B]">{w.phone}</div>}
-                      </td>
-                      <td className="py-3 px-4 text-xs">
-                        <div className="font-medium text-[#1D1D1F]">{w.work_type}</div>
-                        <div className="text-[11px] text-[#0071E3]">{w.floor_name_en || 'Common'}</div>
-                      </td>
-                      <td className="py-3 px-4 text-right tabular-nums text-xs">{formatINR(w.daily_wage)}</td>
-                      <td className="py-3 px-4 text-right tabular-nums text-xs">{w.total_days}</td>
-                      <td className="py-3 px-4 text-right tabular-nums font-medium">{formatINR(w.total_earned)}</td>
-                      <td className="py-3 px-4 text-right tabular-nums text-emerald-700 font-medium">{formatINR(w.total_paid)}</td>
-                      <td className="py-3 px-4 text-right tabular-nums">
-                        {w.pending_balance > 0 ? (
-                          <StatusBadge status="unpaid">{formatINR(w.pending_balance)}</StatusBadge>
-                        ) : w.advance_credit > 0 ? (
-                          <StatusBadge status="info">Adv +{formatINR(w.advance_credit)}</StatusBadge>
-                        ) : (
-                          <StatusBadge status="paid">Settled</StatusBadge>
-                        )}
-                      </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
-                        <button
-                          type="button"
-                          onClick={() => openWorkerModal(w)}
-                          className="rounded-lg p-1.5 text-[#0071E3] hover:bg-blue-50"
-                          title="Edit worker"
-                        >
-                          <Edit3 className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget({ type: 'worker', item: w })}
-                          className="rounded-lg p-1.5 text-[#FF3B30] hover:bg-red-50"
-                          title="Delete worker"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
-                      </td>
+            <>
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase text-[#64748B]">
+                      <th className="py-3 px-4">Worker</th>
+                      <th className="py-3 px-4">Type & Floor</th>
+                      <th className="py-3 px-4 text-right">Daily Wage</th>
+                      <th className="py-3 px-4 text-right">Days</th>
+                      <th className="py-3 px-4 text-right">Earned</th>
+                      <th className="py-3 px-4 text-right">Paid (Adv+Wage)</th>
+                      <th className="py-3 px-4 text-right">Pending</th>
+                      <th className="py-3 px-4 text-right">Actions</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2E8F0]">
+                    {workers.slice((page - 1) * pageSize, page * pageSize).map((w) => (
+                      <tr key={w.id} className="hover:bg-[#F8FAFC] transition">
+                        <td className="py-3 px-4">
+                          <div className="font-medium text-[#0F172A]">{w.name}</div>
+                          {w.phone && <div className="text-[11px] text-[#64748B]">{w.phone}</div>}
+                        </td>
+                        <td className="py-3 px-4 text-xs">
+                          <div className="font-medium text-[#0F172A]">{w.work_type}</div>
+                          <div className="text-[11px] text-emerald-600">{w.floor_name_en || 'Common'}</div>
+                        </td>
+                        <td className="py-3 px-4 text-right tabular-nums text-xs">{formatINR(w.daily_wage)}</td>
+                        <td className="py-3 px-4 text-right tabular-nums text-xs">{w.total_days}</td>
+                        <td className="py-3 px-4 text-right tabular-nums font-medium">{formatINR(w.total_earned)}</td>
+                        <td className="py-3 px-4 text-right tabular-nums text-emerald-600 font-medium">{formatINR(w.total_paid)}</td>
+                        <td className="py-3 px-4 text-right tabular-nums">
+                          {w.pending_balance > 0 ? (
+                            <StatusBadge status="unpaid">{formatINR(w.pending_balance)}</StatusBadge>
+                          ) : w.advance_credit > 0 ? (
+                            <StatusBadge status="info">Adv +{formatINR(w.advance_credit)}</StatusBadge>
+                          ) : (
+                            <StatusBadge status="paid">Settled</StatusBadge>
+                          )}
+                        </td>
+                        <td className="py-3 px-4 text-right whitespace-nowrap">
+                          <button
+                            type="button"
+                            onClick={() => openWorkerModal(w)}
+                            className="rounded-lg p-1.5 text-[#0F172A] hover:bg-slate-100"
+                            title="Edit worker"
+                          >
+                            <Edit3 className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setDeleteTarget({ type: 'worker', item: w })}
+                            className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"
+                            title="Delete worker"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <TablePagination page={page} pageSize={pageSize} totalItems={workers.length} onPageChange={setPage} />
+            </>
           )
         ) : subTab === 'contractors' ? (
           contractors.length === 0 ? (
@@ -598,44 +606,47 @@ export default function Labour({ floors = [], lang, onDataChanged, quickSignal, 
             description="Record wage settlements and worker advances cleanly without double counting."
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
-              <thead>
-                <tr className="border-b border-[#E5E5EA] bg-[#F5F5F7]/70 text-[11px] font-semibold uppercase text-[#6E6E73]">
-                  <th className="py-3 px-4">Date</th>
-                  <th className="py-3 px-4">Worker</th>
-                  <th className="py-3 px-4">Floor</th>
-                  <th className="py-3 px-4">Type</th>
-                  <th className="py-3 px-4 text-right">Amount</th>
-                  <th className="py-3 px-4 text-right">Action</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F2F2F7]">
-                {transactions.map((t) => (
-                  <tr key={t.id} className="hover:bg-[#F5F5F7]/40 transition">
-                    <td className="py-3 px-4 text-xs tabular-nums">{formatDateDisplay(t.transaction_date)}</td>
-                    <td className="py-3 px-4 font-medium">{t.worker_name}</td>
-                    <td className="py-3 px-4 text-xs text-[#0071E3]">{t.floor_name_en}</td>
-                    <td className="py-3 px-4 text-xs">
-                      <StatusBadge status={t.transaction_type === 'advance' ? 'partial' : 'paid'}>
-                        {t.transaction_type === 'advance' ? 'Advance' : 'Wage Payment'}
-                      </StatusBadge>
-                    </td>
-                    <td className="py-3 px-4 text-right font-semibold tabular-nums">{formatINR(t.amount)}</td>
-                    <td className="py-3 px-4 text-right">
-                      <button
-                        type="button"
-                        onClick={() => setDeleteTarget({ type: 'transaction', item: t })}
-                        className="rounded-lg p-1.5 text-[#FF3B30] hover:bg-red-50"
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
-                    </td>
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase text-[#64748B]">
+                    <th className="py-3 px-4">Date</th>
+                    <th className="py-3 px-4">Worker</th>
+                    <th className="py-3 px-4">Floor</th>
+                    <th className="py-3 px-4">Type</th>
+                    <th className="py-3 px-4 text-right">Amount</th>
+                    <th className="py-3 px-4 text-right">Action</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0]">
+                  {transactions.slice((page - 1) * pageSize, page * pageSize).map((t) => (
+                    <tr key={t.id} className="hover:bg-[#F8FAFC] transition">
+                      <td className="py-3 px-4 text-xs tabular-nums">{formatDateDisplay(t.transaction_date)}</td>
+                      <td className="py-3 px-4 font-medium text-[#0F172A]">{t.worker_name}</td>
+                      <td className="py-3 px-4 text-xs text-emerald-600 font-medium">{t.floor_name_en}</td>
+                      <td className="py-3 px-4 text-xs">
+                        <StatusBadge status={t.transaction_type === 'advance' ? 'partial' : 'paid'}>
+                          {t.transaction_type === 'advance' ? 'Advance' : 'Wage Payment'}
+                        </StatusBadge>
+                      </td>
+                      <td className="py-3 px-4 text-right font-semibold tabular-nums">{formatINR(t.amount)}</td>
+                      <td className="py-3 px-4 text-right">
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget({ type: 'transaction', item: t })}
+                          className="rounded-lg p-1.5 text-red-600 hover:bg-red-50"
+                        >
+                          <Trash2 className="h-4 w-4" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <TablePagination page={page} pageSize={pageSize} totalItems={transactions.length} onPageChange={setPage} />
+          </>
         )}
       </SectionCard>
 

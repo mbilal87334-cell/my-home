@@ -4,7 +4,7 @@ import { api } from '../services/api';
 import { formatINR, formatDateDisplay, todayISO } from '../utils/format';
 import { useLabel } from '../i18n/translations';
 import ConfirmModal from '../components/ConfirmModal';
-import { Button, EmptyState, FormField, Modal, PageHeader, SectionCard, StatTile } from '../components/ui';
+import { Button, EmptyState, FormField, Modal, PageHeader, SectionCard, StatTile, TablePagination } from '../components/ui';
 
 const MATERIAL_PRESETS = [
   { label: 'Cement', name: 'OPC / PPC Cement', unit: 'Bags', slug: 'cement' },
@@ -23,6 +23,8 @@ export default function Inventory({ categories, floors = [], lang, quickSignal, 
   const L = useLabel(lang);
   const [materials, setMaterials] = useState([]);
   const [movements, setMovements] = useState([]);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   const [loading, setLoading] = useState(true);
 
   const [addOpen, setAddOpen] = useState(false);
@@ -146,22 +148,23 @@ export default function Inventory({ categories, floors = [], lang, quickSignal, 
             )}
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
-              <thead>
-                <tr className="border-b border-[#E5E5EA] bg-[#F5F5F7]/70 text-[11px] font-semibold uppercase text-[#6E6E73]">
-                  <th className="py-3 px-4">Material</th>
-                  <th className="py-3 px-4">Supplier</th>
-                  <th className="py-3 px-4 text-right">Avg / Latest Price</th>
-                  <th className="py-3 px-4 text-right">Purchased</th>
-                  <th className="py-3 px-4 text-right">Used</th>
-                  <th className="py-3 px-4 text-right">Remaining Stock</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#F2F2F7] text-sm">
-                {materials.map((m) => (
-                  <tr key={m.id} className="hover:bg-[#F5F5F7]/50">
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase text-[#64748B]">
+                    <th className="py-3 px-4">Material</th>
+                    <th className="py-3 px-4">Supplier</th>
+                    <th className="py-3 px-4 text-right">Avg / Latest Price</th>
+                    <th className="py-3 px-4 text-right">Purchased</th>
+                    <th className="py-3 px-4 text-right">Used</th>
+                    <th className="py-3 px-4 text-right">Remaining Stock</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2E8F0] text-sm">
+                  {materials.slice((page - 1) * pageSize, page * pageSize).map((m) => (
+                    <tr key={m.id} className="hover:bg-[#F8FAFC] transition">
                     <td className="py-3 px-4">
                       <div className="font-medium text-[#1D1D1F] flex items-center gap-2">
                         {m.material_name}
@@ -213,9 +216,11 @@ export default function Inventory({ categories, floors = [], lang, quickSignal, 
                     </td>
                   </tr>
                 ))}
-              </tbody>
-            </table>
-          </div>
+                </tbody>
+              </table>
+            </div>
+            <TablePagination page={page} pageSize={pageSize} totalItems={materials.length} onPageChange={setPage} />
+          </>
         )}
       </SectionCard>
 

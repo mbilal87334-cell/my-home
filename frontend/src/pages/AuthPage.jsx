@@ -172,13 +172,13 @@ export default function AuthPage({
     ];
 
     return (
-      <div className="min-h-screen bg-gradient-to-br from-[#0B162C] via-[#102040] to-[#081022] flex items-center justify-center p-4 sm:p-6">
+      <div className="min-h-screen bg-gradient-to-br from-[#0F172A] via-[#172540] to-[#0B1120] flex items-center justify-center p-4 sm:p-6">
         <div className="w-full max-w-5xl space-y-6 animate-fade-up">
           <div className="text-center space-y-2.5">
-            <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-[#C8A24D]/40 bg-white/[0.06] px-3.5 py-1 text-[11px] font-semibold text-[#F3D88B]">
-              <Sparkles className="h-3.5 w-3.5" /> AI-POWERED SMART CONSTRUCTION PLATFORM
+            <div className="mx-auto inline-flex items-center gap-2 rounded-full border border-emerald-500/40 bg-emerald-500/10 px-3.5 py-1 text-[11px] font-semibold text-emerald-300">
+              <Sparkles className="h-3.5 w-3.5" /> AI-POWERED CONSTRUCTION ERP PLATFORM
             </div>
-            <h1 className="text-2xl sm:text-4xl font-bold tracking-tight text-white">
+            <h1 className="font-display text-2xl sm:text-4xl font-bold tracking-tight text-white">
               My Dream Home
             </h1>
             <p className="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto">
@@ -192,24 +192,24 @@ export default function AuthPage({
               return (
                 <div
                   key={c.id}
-                  className={`rounded-2xl bg-white p-6 flex flex-col justify-between gap-5 border-2 shadow-xl transition-all duration-200 ${c.accent}`}
+                  className="rounded-2xl bg-white p-6 flex flex-col justify-between gap-5 border border-[#E2E8F0] shadow-xl hover:border-emerald-500/60 hover:-translate-y-0.5 transition-all duration-200"
                 >
                   <div className="space-y-3">
                     <div className="flex items-center justify-between">
-                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0B162C] text-[#E6C574] shadow-sm">
+                      <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[#0F172A] text-emerald-400 shadow-sm">
                         <Icon className="h-6 w-6" />
                       </div>
-                      <span className="rounded-full bg-[#FBF7EC] border border-[#C8A24D]/40 px-2.5 py-1 text-[11px] font-mono font-semibold text-[#8C6D1F]">
+                      <span className="rounded-full bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 text-[11px] font-mono font-semibold text-emerald-700">
                         {c.route}
                       </span>
                     </div>
                     <div>
-                      <h2 className="text-lg font-bold text-[#0B162C]">{c.title}</h2>
-                      <p className="text-xs font-medium text-[#9A7422]">{c.titleTa}</p>
+                      <h2 className="font-display text-lg font-bold text-[#0F172A]">{c.title}</h2>
+                      <p className="text-xs font-medium text-emerald-600">{c.titleTa}</p>
                     </div>
-                    <p className="text-xs text-[#5A657D] leading-relaxed">{c.desc}</p>
+                    <p className="text-xs text-[#64748B] leading-relaxed">{c.desc}</p>
                   </div>
-                  <Button variant={c.variant} className="w-full" onClick={() => handlePortalSelect(c.id)}>
+                  <Button variant={c.id === 'owner' ? 'gold' : 'primary'} className="w-full" onClick={() => handlePortalSelect(c.id)}>
                     {c.btn} <ArrowRight className="h-4 w-4" />
                   </Button>
                 </div>
@@ -225,33 +225,33 @@ export default function AuthPage({
   const PortalIcon = meta.icon;
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#0B162C] via-[#102040] to-[#081022] flex items-center justify-center p-4">
+    <div className="min-h-screen bg-gradient-to-br from-[#0F172A] via-[#172540] to-[#0B1120] flex items-center justify-center p-4">
       <div className="w-full max-w-md space-y-5 animate-fade-up">
         <div className="text-center space-y-2">
           <div
-            className={`mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#C8A24D]/40 shadow-lg ${meta.headerBg}`}
+            className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/40 bg-[#0F172A] text-emerald-400 shadow-lg"
           >
             <PortalIcon className="h-7 w-7" />
           </div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-[#C8A24D]/35 px-3 py-1 text-[11px] font-semibold text-[#F3D88B]">
+          <div className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 border border-emerald-500/35 px-3 py-1 text-[11px] font-semibold text-emerald-300">
             {meta.badge}
           </div>
-          <h1 className="text-2xl font-bold tracking-tight text-white">My Dream Home</h1>
+          <h1 className="font-display text-2xl font-bold tracking-tight text-white">My Dream Home</h1>
         </div>
 
-        <div className="rounded-2xl bg-white p-6 sm:p-7 shadow-2xl border border-[#C8A24D]/25 space-y-5">
+        <div className="rounded-2xl bg-white p-6 sm:p-7 shadow-2xl border border-[#E2E8F0] space-y-5">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h2 className="text-lg font-bold text-[#0B162C]">
+              <h2 className="font-display text-lg font-bold text-[#0F172A]">
                 {mode === 'register' ? 'Create Super Admin Account' : meta.title}
               </h2>
-              <p className="text-xs text-[#5A657D] mt-0.5">
+              <p className="text-xs text-[#64748B] mt-0.5">
                 {mode === 'register'
                   ? 'First-time setup: create your protected Super Admin login.'
                   : meta.subtitle}
               </p>
             </div>
-            <ShieldCheck className="h-6 w-6 text-[#C8A24D] shrink-0" />
+            <ShieldCheck className="h-6 w-6 text-emerald-600 shrink-0" />
           </div>
 
           {error && (

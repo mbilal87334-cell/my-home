@@ -3,12 +3,14 @@ import { CreditCard, CheckCircle2, Clock } from 'lucide-react';
 import { api } from '../services/api';
 import { formatINR, formatDateDisplay, todayISO } from '../utils/format';
 import { useLabel } from '../i18n/translations';
-import { PageHeader, SectionCard, StatTile, StatusBadge, Button, FormField, Modal } from '../components/ui';
+import { PageHeader, SectionCard, StatTile, StatusBadge, Button, FormField, Modal, TablePagination } from '../components/ui';
 
 export default function Payments({ lang, onDataChanged }) {
   const L = useLabel(lang);
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   const [payModal, setPayModal] = useState(null);
   const [payAmount, setPayAmount] = useState('');
   const [payMethod, setPayMethod] = useState('UPI');
@@ -169,7 +171,7 @@ export default function Payments({ lang, onDataChanged }) {
         <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse text-xs">
             <thead>
-              <tr className="border-b border-[#E5E5EA] bg-[#F5F5F7]/70 uppercase text-[#6E6E73]">
+              <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] uppercase text-[#64748B]">
                 <th className="py-3 px-4">Date</th>
                 <th className="py-3 px-4">Type</th>
                 <th className="py-3 px-4">Paid To / Item</th>
@@ -178,22 +180,23 @@ export default function Payments({ lang, onDataChanged }) {
                 <th className="py-3 px-4 text-right">Amount</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-[#F2F2F7] tabular-nums">
-              {combinedHistory.map((row) => (
-                <tr key={row.id} className="hover:bg-[#F5F5F7]/40 transition">
+            <tbody className="divide-y divide-[#E2E8F0] tabular-nums">
+              {combinedHistory.slice((page - 1) * pageSize, page * pageSize).map((row) => (
+                <tr key={row.id} className="hover:bg-[#F8FAFC] transition">
                   <td className="py-3 px-4 whitespace-nowrap">{formatDateDisplay(row.date)}</td>
                   <td className="py-3 px-4">
                     <StatusBadge status="info">{row.type}</StatusBadge>
                   </td>
-                  <td className="py-3 px-4 font-medium text-[#1D1D1F]">{row.title}</td>
-                  <td className="py-3 px-4 text-[#0071E3]">{row.floor}</td>
-                  <td className="py-3 px-4 text-[#6E6E73]">{row.method}</td>
-                  <td className="py-3 px-4 text-right font-semibold text-emerald-700">{formatINR(row.amount)}</td>
+                  <td className="py-3 px-4 font-medium text-[#0F172A]">{row.title}</td>
+                  <td className="py-3 px-4 text-emerald-700 font-medium">{row.floor}</td>
+                  <td className="py-3 px-4 text-[#64748B]">{row.method}</td>
+                  <td className="py-3 px-4 text-right font-semibold text-emerald-600">{formatINR(row.amount)}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+        <TablePagination page={page} pageSize={pageSize} totalItems={combinedHistory.length} onPageChange={setPage} />
       </SectionCard>
 
       <Modal

@@ -4,7 +4,7 @@ import { api } from '../services/api';
 import { formatINR, formatDateDisplay, todayISO } from '../utils/format';
 import { useLabel } from '../i18n/translations';
 import ConfirmModal from '../components/ConfirmModal';
-import { PageHeader, SectionCard, StatTile, StatusBadge, Button, FormField, Modal, EmptyState } from '../components/ui';
+import { PageHeader, SectionCard, StatTile, StatusBadge, Button, FormField, Modal, EmptyState, TablePagination } from '../components/ui';
 
 const PO_STATUSES = ['Draft', 'Ordered', 'Delivered', 'Cancelled'];
 
@@ -12,6 +12,8 @@ export default function Suppliers({ lang, floors = [], quickSignal, onClearQuick
   const L = useLabel(lang);
   const [suppliers, setSuppliers] = useState([]);
   const [purchaseOrders, setPurchaseOrders] = useState([]);
+  const [page, setPage] = useState(1);
+  const pageSize = 10;
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -148,10 +150,11 @@ export default function Suppliers({ lang, floors = [], quickSignal, onClearQuick
             }
           />
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse text-sm">
+          <>
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse text-sm">
               <thead>
-                <tr className="border-b border-[#E5E5EA] bg-[#F5F5F7]/70 text-[11px] font-semibold uppercase text-[#6E6E73]">
+                <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-[11px] font-semibold uppercase text-[#64748B]">
                   <th className="py-3 px-4">Supplier Name</th>
                   <th className="py-3 px-4">Contact / GSTIN</th>
                   <th className="py-3 px-4 text-right">Bills</th>
@@ -161,9 +164,9 @@ export default function Suppliers({ lang, floors = [], quickSignal, onClearQuick
                   <th className="py-3 px-4 text-right">Actions</th>
                 </tr>
               </thead>
-              <tbody className="divide-y divide-[#F2F2F7]">
-                {suppliers.map((s) => (
-                  <tr key={s.id} className="hover:bg-[#F5F5F7]/50 transition">
+              <tbody className="divide-y divide-[#E2E8F0]">
+                {suppliers.slice((page - 1) * pageSize, page * pageSize).map((s) => (
+                  <tr key={s.id} className="hover:bg-[#F8FAFC] transition">
                     <td className="py-3 px-4">
                       <div className="font-semibold text-[#1D1D1F]">{s.name}</div>
                       {s.category_focus && (
@@ -209,11 +212,13 @@ export default function Suppliers({ lang, floors = [], quickSignal, onClearQuick
               </tbody>
             </table>
           </div>
-        )}
-      </SectionCard>
+          <TablePagination page={page} pageSize={pageSize} totalItems={suppliers.length} onPageChange={setPage} />
+        </>
+      )}
+    </SectionCard>
 
-      <Modal
-        open={modalOpen}
+    <Modal
+      open={modalOpen}
         onClose={() => setModalOpen(false)}
         title={editing ? 'Edit Supplier' : 'Add Supplier'}
         subtitle="Maintain vendor phone, GSTIN, specialty, and site delivery address"
