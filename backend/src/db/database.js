@@ -20,6 +20,8 @@ export const PG_MIGRATION_003_PATH = path.join(PROJECT_ROOT, 'database', 'migrat
 export const SQLITE_MIGRATION_003_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '003_portals_rbac_sqlite.sql');
 export const PG_MIGRATION_004_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '004_smart_platform_postgresql.sql');
 export const SQLITE_MIGRATION_004_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '004_smart_platform_sqlite.sql');
+export const PG_MIGRATION_005_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '005_advanced_erp_postgresql.sql');
+export const SQLITE_MIGRATION_005_PATH = path.join(PROJECT_ROOT, 'database', 'migrations', '005_advanced_erp_sqlite.sql');
 
 export function round2(value) {
   const num = Number(value || 0);
@@ -258,6 +260,20 @@ export async function createDatabase({
         );
       });
     }
+    const mig005Done = await db.get(
+      `SELECT version FROM schema_migrations WHERE version = $1`,
+      ['005_advanced_erp_postgresql']
+    );
+    if (!mig005Done) {
+      const sql5 = fs.readFileSync(PG_MIGRATION_005_PATH, 'utf8');
+      await db.transaction(async (tx) => {
+        await tx.exec(sql5);
+        await tx.run(
+          `INSERT INTO schema_migrations (version) VALUES ($1) ON CONFLICT (version) DO NOTHING`,
+          ['005_advanced_erp_postgresql']
+        );
+      });
+    }
   } else {
     const { DatabaseSync } = await import('node:sqlite');
     if (sqlitePath !== ':memory:') {
@@ -338,6 +354,25 @@ export async function createDatabase({
           await tx.run(
             `INSERT OR IGNORE INTO schema_migrations (version) VALUES ($1)`,
             ['004_smart_platform_sqlite']
+          );
+        });
+      } finally {
+        sqlite.exec('PRAGMA foreign_keys = ON;');
+      }
+    }
+    const mig005Done = await db.get(
+      `SELECT version FROM schema_migrations WHERE version = $1`,
+      ['005_advanced_erp_sqlite']
+    );
+    if (!mig005Done) {
+      const sql5 = fs.readFileSync(SQLITE_MIGRATION_005_PATH, 'utf8');
+      sqlite.exec('PRAGMA foreign_keys = OFF;');
+      try {
+        await db.transaction(async (tx) => {
+          await tx.exec(sql5);
+          await tx.run(
+            `INSERT OR IGNORE INTO schema_migrations (version) VALUES ($1)`,
+            ['005_advanced_erp_sqlite']
           );
         });
       } finally {
@@ -435,6 +470,9 @@ export async function createFullSnapshot(
     inventory_movements: await db.all(`SELECT * FROM inventory_movements${whereP} ORDER BY id ASC`, params),
     budget_allocations: await db.all(`SELECT * FROM budget_allocations${whereP} ORDER BY id ASC`, params),
     construction_stages: await db.all(`SELECT * FROM construction_stages${whereP} ORDER BY project_id ASC, stage_order ASC`, params),
+    project_rooms: await db.all(`SELECT * FROM project_rooms${whereP} ORDER BY id ASC`, params),
+    purchase_orders: await db.all(`SELECT * FROM purchase_orders${whereP} ORDER BY id ASC`, params),
+    project_reminders: await db.all(`SELECT * FROM project_reminders${whereP} ORDER BY id ASC`, params),
   };
 
   const jsonStr = JSON.stringify(dump);

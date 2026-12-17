@@ -10,6 +10,7 @@ const REPORT_TYPES = [
   { id: 'floor', en: 'Floor-wise Report', ta: 'தள வாரியான அறிக்கை' },
   { id: 'daily', en: 'Daily Expense Report', ta: 'தினசரி செலவு அறிக்கை' },
   { id: 'monthly', en: 'Monthly Expense Report', ta: 'மாதாந்திர செலவு அறிக்கை' },
+  { id: 'material', en: 'Material Purchase Report', ta: 'பொருட்கள் கொள்முதல் அறிக்கை' },
   { id: 'supplier', en: 'Supplier-wise Report', ta: 'சப்ளையர் வாரியான அறிக்கை' },
   { id: 'labour', en: 'Labour Payment Report', ta: 'தொழிலாளர் ஊதிய அறிக்கை' },
   { id: 'operations', en: 'Site Operations, Timeline & Safety Report', ta: 'தளம், கால அட்டவணை & பாதுகாப்பு அறிக்கை' },
@@ -48,7 +49,7 @@ export default function Reports({ floors = [], lang }) {
       const qs = new URLSearchParams(
         Object.entries({ type, date, month, floor_id: floorId }).filter(([, v]) => v)
       ).toString();
-      const ext = fmt === 'pdf' ? 'pdf' : 'xlsx';
+      const ext = fmt === 'pdf' ? 'pdf' : fmt === 'csv' ? 'csv' : 'xlsx';
       await downloadProtectedFile(
         `/reports/export/${fmt}?${qs}`,
         `dream_home_${type}_report_${todayISO()}.${ext}`
@@ -74,6 +75,9 @@ export default function Reports({ floors = [], lang }) {
             </Button>
             <Button variant="success" size="sm" onClick={() => handleDownload('excel')}>
               <FileSpreadsheet className="h-4 w-4" /> Export Excel (.xlsx)
+            </Button>
+            <Button variant="secondary" size="sm" onClick={() => handleDownload('csv')}>
+              <FileDown className="h-4 w-4" /> Export CSV
             </Button>
             <Button variant="secondary" size="sm" onClick={() => window.print()}>
               <Printer className="h-4 w-4" /> Print
@@ -235,6 +239,39 @@ export default function Reports({ floors = [], lang }) {
                           <td className="py-2.5 px-3 text-right font-semibold">{formatINR(s.total_amount)}</td>
                           <td className="py-2.5 px-3 text-right text-emerald-700">{formatINR(s.paid_amount)}</td>
                           <td className="py-2.5 px-3 text-right text-red-600">{formatINR(s.pending_amount)}</td>
+                        </tr>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {Array.isArray(report.materials) && (
+              <div className="overflow-x-auto border border-[#E5E5EA] rounded-xl">
+                <table className="w-full text-left border-collapse text-xs">
+                  <thead>
+                    <tr className="border-b border-[#E5E5EA] bg-[#F5F5F7]/70 text-[#6E6E73] uppercase">
+                      <th className="py-2.5 px-3">Material</th>
+                      <th className="py-2.5 px-3">Category</th>
+                      <th className="py-2.5 px-3 text-right">Purchased</th>
+                      <th className="py-2.5 px-3 text-right">Used</th>
+                      <th className="py-2.5 px-3 text-right">Remaining</th>
+                      <th className="py-2.5 px-3 text-right">Total Cost</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F2F2F7] tabular-nums">
+                    {report.materials.length === 0 ? (
+                      <tr><td colSpan="6" className="py-6 text-center text-[#86868B]">No materials recorded yet.</td></tr>
+                    ) : (
+                      report.materials.map((m) => (
+                        <tr key={m.id}>
+                          <td className="py-2.5 px-3 font-medium">{m.material_name}</td>
+                          <td className="py-2.5 px-3">{m.category_name_en || 'Material'}</td>
+                          <td className="py-2.5 px-3 text-right">{m.purchased_qty} {m.unit}</td>
+                          <td className="py-2.5 px-3 text-right">{m.used_qty} {m.unit}</td>
+                          <td className="py-2.5 px-3 text-right font-semibold text-[#0071E3]">{m.remaining_stock} {m.unit}</td>
+                          <td className="py-2.5 px-3 text-right font-semibold">{formatINR(m.total_purchase_cost)}</td>
                         </tr>
                       ))
                     )}

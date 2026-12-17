@@ -164,12 +164,18 @@ export const api = {
   // Categories & Floors
   getCategories: () => request('/categories'),
 
-  // Suppliers
+  // Suppliers & Purchase Orders
   getSuppliers: () => request('/suppliers'),
   createSupplier: (payload) => request('/suppliers', { method: 'POST', body: JSON.stringify(payload) }),
   updateSupplier: (id, payload) =>
     request(`/suppliers/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteSupplier: (id) => request(`/suppliers/${id}`, { method: 'DELETE' }),
+  getPurchaseOrders: () => request('/suppliers/purchase-orders'),
+  createPurchaseOrder: (payload) =>
+    request('/suppliers/purchase-orders', { method: 'POST', body: JSON.stringify(payload) }),
+  updatePurchaseOrder: (poId, payload) =>
+    request(`/suppliers/purchase-orders/${poId}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deletePurchaseOrder: (poId) => request(`/suppliers/purchase-orders/${poId}`, { method: 'DELETE' }),
 
   // Expenses
   getExpenses: (params = {}) => {
@@ -236,6 +242,7 @@ export const api = {
     return request(`/bills${qs ? `?${qs}` : ''}`);
   },
   uploadBill: (formData) => request('/bills', { method: 'POST', body: formData }),
+  scanBillOcr: (formData) => request('/bills/ocr', { method: 'POST', body: formData }),
   linkBill: (id, expense_id) =>
     request(`/bills/${id}/link`, { method: 'PUT', body: JSON.stringify({ expense_id }) }),
   deleteBill: (id) => request(`/bills/${id}`, { method: 'DELETE' }),
@@ -262,6 +269,8 @@ export const api = {
   updateUser: (id, payload) => request(`/users/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
   setUserPassword: (id, password) =>
     request(`/users/${id}/password`, { method: 'PUT', body: JSON.stringify({ password }) }),
+  setUserPermissions: (id, payload) =>
+    request(`/users/${id}/permissions`, { method: 'PUT', body: JSON.stringify(payload) }),
   deactivateUser: (id) => request(`/users/${id}`, { method: 'DELETE' }),
   getProjectAssignments: (projectId) => request(`/projects/${projectId}/assignments`),
   assignProjectUser: (projectId, payload) =>
@@ -318,4 +327,24 @@ export const api = {
   askAssistant: (question) =>
     request('/assistant/ask', { method: 'POST', body: JSON.stringify({ question }) }),
   clearAssistantHistory: () => request('/assistant/history', { method: 'DELETE' }),
+
+  // Room-wise Progress
+  getRooms: (params = {}) => {
+    const qs = new URLSearchParams(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== '')
+    ).toString();
+    return request(`/rooms${qs ? `?${qs}` : ''}`);
+  },
+  createRoom: (payload) => request('/rooms', { method: 'POST', body: JSON.stringify(payload) }),
+  updateRoom: (id, payload) => request(`/rooms/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteRoom: (id) => request(`/rooms/${id}`, { method: 'DELETE' }),
+
+  // Smart Calendar & Reminders
+  getReminders: () => request('/reminders'),
+  createReminder: (payload) => request('/reminders', { method: 'POST', body: JSON.stringify(payload) }),
+  updateReminder: (id, payload) => request(`/reminders/${id}`, { method: 'PUT', body: JSON.stringify(payload) }),
+  deleteReminder: (id) => request(`/reminders/${id}`, { method: 'DELETE' }),
+
+  // Global Search
+  globalSearch: (q) => request(`/search?q=${encodeURIComponent(q)}`),
 };

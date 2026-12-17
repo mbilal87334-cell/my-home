@@ -89,16 +89,19 @@ export function createExpensesRouter(db) {
 
   router.get('/', async (req, res) => {
     const pid = req.projectId;
-    const { category_id, floor_id, payment_status, month, search, supplier, include_deleted } = req.query;
+    const { category_id, floor_id, worker_id, material_id, payment_status, month, search, supplier, include_deleted } = req.query;
 
     let sql = `
       SELECT e.*,
              c.slug AS category_slug, c.name_en AS category_name_en, c.name_ta AS category_name_ta,
              c.group_type, c.is_land_cost, c.color_hex,
-             f.slug AS floor_slug, f.name_en AS floor_name_en, f.name_ta AS floor_name_ta
+             f.slug AS floor_slug, f.name_en AS floor_name_en, f.name_ta AS floor_name_ta,
+             w.name AS worker_name, m.material_name AS material_name
       FROM expenses e
       JOIN expense_categories c ON c.id = e.category_id
       JOIN floors f ON f.id = e.floor_id
+      LEFT JOIN labour_workers w ON w.id = e.worker_id
+      LEFT JOIN materials m ON m.id = e.material_id
       WHERE e.project_id = $1
     `;
     const params = [pid];
@@ -112,6 +115,14 @@ export function createExpensesRouter(db) {
     if (floor_id) {
       sql += ` AND e.floor_id = $${pIdx++}`;
       params.push(Number(floor_id));
+    }
+    if (worker_id) {
+      sql += ` AND e.worker_id = $${pIdx++}`;
+      params.push(Number(worker_id));
+    }
+    if (material_id) {
+      sql += ` AND e.material_id = $${pIdx++}`;
+      params.push(Number(material_id));
     }
     if (payment_status) {
       sql += ` AND e.payment_status = $${pIdx++}`;
@@ -174,6 +185,8 @@ export function createExpensesRouter(db) {
         category_id,
         supplier_name = '',
         contractor_id = null,
+        worker_id = null,
+        material_id = null,
         item_name,
         quantity = 1,
         unit = 'Units',
@@ -210,13 +223,28 @@ export function createExpensesRouter(db) {
 
       const supplierId = await ensureSupplier(db, pid, supplier_name);
 
+      let cleanWorkerId = null;
+      if (worker_id !== undefined && worker_id !== null && String(worker_id).trim() !== '') {
+        const wRow = await db.get('SELECT id FROM labour_workers WHERE id = $1 AND project_id = $2', [Number(worker_id), pid]);
+        if (!wRow) return res.status(400).json({ error: 'Selected worker does not belong to this project.' });
+        cleanWorkerId = wRow.id;
+      }
+
+      let cleanMaterialId = null;
+      if (material_id !== undefined && material_id !== null && String(material_id).trim() !== '') {
+        const mRow = await db.get('SELECT id FROM materials WHERE id = $1 AND project_id = $2 AND is_deleted = FALSE', [Number(material_id), pid]);
+        if (!mRow) return res.status(400).json({ error: 'Selected material does not belong to this project.' });
+        cleanMaterialId = mRow.id;
+      }
+
       const ins = await db.run(
         `INSERT INTO expenses (
            project_id, floor_id, category_id, supplier_id, supplier_name, contractor_id,
+           worker_id, material_id,
            expense_date, item_name, quantity, unit, unit_price, total_amount,
            payment_method, paid_amount, pending_amount, payment_status,
            bill_number, notes, is_historical, created_by
-         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22)
          RETURNING id`,
         [
           pid,
@@ -225,6 +253,8 @@ export function createExpensesRouter(db) {
           supplierId,
           String(supplier_name || '').trim(),
           contractor_id ? Number(contractor_id) : null,
+          cleanWorkerId,
+          cleanMaterialId,
           expense_date,
           String(item_name).trim(),
           calc.quantity,
@@ -346,6 +376,8 @@ export function createExpensesRouter(db) {
         floor_id = existing.floor_id,
         category_id = existing.category_id,
         supplier_name = existing.supplier_name,
+        worker_id = existing.worker_id,
+        material_id = existing.material_id,
         item_name = existing.item_name,
         quantity = existing.quantity,
         unit = existing.unit,
@@ -378,16 +410,19 @@ export function createExpensesRouter(db) {
       await db.run(
         `UPDATE expenses
          SET expense_date = $1, floor_id = $2, category_id = $3, supplier_id = $4, supplier_name = $5,
-             item_name = $6, quantity = $7, unit = $8, unit_price = $9, total_amount = $10,
-             payment_method = $11, paid_amount = $12, pending_amount = $13, payment_status = $14,
-             bill_number = $15, notes = $16, is_historical = $17, updated_at = NOW()
-         WHERE id = $18 AND project_id = $19`,
+             worker_id = $6, material_id = $7,
+             item_name = $8, quantity = $9, unit = $10, unit_price = $11, total_amount = $12,
+             payment_method = $13, paid_amount = $14, pending_amount = $15, payment_status = $16,
+             bill_number = $17, notes = $18, is_historical = $19, updated_at = NOW()
+         WHERE id = $20 AND project_id = $21`,
         [
           expense_date,
           floor.id,
           Number(category_id),
           supplierId,
           String(supplier_name || '').trim(),
+          worker_id ? Number(worker_id) : null,
+          material_id ? Number(material_id) : null,
           String(item_name).trim(),
           calc.quantity,
           String(unit || 'Units').trim(),

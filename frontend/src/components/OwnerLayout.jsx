@@ -11,6 +11,8 @@ import {
   Check,
   Box,
   Bot,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import ProjectPhoto from './ProjectPhoto';
@@ -35,6 +37,8 @@ export default function OwnerLayout({
   onTabChange,
   lang,
   onLangChange,
+  darkMode = false,
+  onToggleDarkMode,
   project,
   projects = [],
   unreadCount = 0,
@@ -148,6 +152,17 @@ export default function OwnerLayout({
 
           {/* Right Controls */}
           <div className="flex items-center gap-1.5 shrink-0">
+            {onToggleDarkMode && (
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/15 bg-white/10 text-white hover:bg-white/20"
+                title={darkMode ? 'Light Mode' : 'Dark Mode'}
+                aria-label="Toggle Theme"
+              >
+                {darkMode ? <Sun className="h-4 w-4 text-[#E6C574]" /> : <Moon className="h-4 w-4" />}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onTabChange('updates')}

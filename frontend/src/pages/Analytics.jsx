@@ -1,5 +1,5 @@
 import {
-  MonthlyBarChart,
+  PeriodExpenseChart,
   BudgetBurnDownChart,
   CategoryBreakdownBars,
   MaterialVsLabourRing,
@@ -19,7 +19,16 @@ export default function Analytics({ analytics, lang }) {
     );
   }
 
-  const { summary, category_breakdown, monthly_series, material_vs_labour, floor_breakdown = [] } = analytics;
+  const {
+    summary,
+    category_breakdown,
+    daily_series = [],
+    weekly_series = [],
+    monthly_series = [],
+    yearly_series = [],
+    material_vs_labour,
+    floor_breakdown = [],
+  } = analytics;
   const { kpis, project } = summary;
 
   return (
@@ -52,10 +61,15 @@ export default function Analytics({ analytics, lang }) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         <div className="lg:col-span-2">
           <SectionCard
-            title={L('Monthly Expense Analysis', 'மாதாந்திர செலவு பகுப்பாய்வு')}
-            subtitle="Material bills & labour wages combined month-by-month"
+            title={L('Expense Analysis (Daily / Weekly / Monthly / Yearly)', 'செலவு பகுப்பாய்வு')}
+            subtitle="Material bills & labour wages combined across time periods"
           >
-            <MonthlyBarChart data={monthly_series} />
+            <PeriodExpenseChart
+              daily={daily_series}
+              weekly={weekly_series}
+              monthly={monthly_series}
+              yearly={yearly_series}
+            />
           </SectionCard>
         </div>
         <SectionCard

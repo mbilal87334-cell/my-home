@@ -11,6 +11,7 @@ import {
   CheckCircle2,
   History,
   ReceiptIndianRupee,
+  ScanSearch,
 } from 'lucide-react';
 import { api, fetchProtectedBlob } from '../services/api';
 import { formatINR, formatDateDisplay, todayISO } from '../utils/format';
@@ -40,6 +41,8 @@ function emptyForm(categories, floors, defaultFloorId = '') {
     quantity: 1,
     unit: 'Bags',
     unit_price: '',
+    worker_id: '',
+    material_id: '',
     payment_method: 'UPI',
     payment_status: 'Paid', // 'Paid' | 'Partial' | 'Unpaid'
     paid_amount: '',
@@ -62,6 +65,8 @@ export default function Expenses({
   const L = useLabel(lang);
   const [expenses, setExpenses] = useState([]);
   const [suppliers, setSuppliers] = useState([]);
+  const [workers, setWorkers] = useState([]);
+  const [materials, setMaterials] = useState([]);
   const [summary, setSummary] = useState({
     count: 0,
     total_amount: 0,
@@ -75,6 +80,8 @@ export default function Expenses({
     search: '',
     floor_id: initialFloorFilter || '',
     category_id: '',
+    worker_id: '',
+    material_id: '',
     payment_status: '',
     month: '',
   });
@@ -90,6 +97,8 @@ export default function Expenses({
   const [form, setForm] = useState(() => emptyForm(categories, floors));
   const [billFile, setBillFile] = useState(null);
   const [billType, setBillType] = useState('bill_photo');
+  const [ocrHint, setOcrHint] = useState('');
+  const [scanningOcr, setScanningOcr] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [dupWarning, setDupWarning] = useState(null);
@@ -105,10 +114,17 @@ export default function Expenses({
   const loadExpenses = useCallback(async () => {
     setLoading(true);
     try {
-      const [data, supData] = await Promise.all([api.getExpenses(filters), api.getSuppliers()]);
+      const [data, supData, wData, invData] = await Promise.all([
+        api.getExpenses(filters),
+        api.getSuppliers(),
+        api.getWorkers().catch(() => ({ workers: [] })),
+        api.getInventory().catch(() => ({ materials: [] })),
+      ]);
       setExpenses(data.expenses || []);
       setSummary(data.summary || {});
       setSuppliers(supData.suppliers || []);
+      setWorkers(wData.workers || []);
+      setMaterials(invData.materials || []);
     } finally {
       setLoading(false);
     }
@@ -121,14 +137,36 @@ export default function Expenses({
   useEffect(() => {
     if (openAddSignal) {
       setEditingItem(null);
-      setForm(emptyForm(categories, floors, filters.floor_id));
+      let initial = emptyForm(categories, floors, filters.floor_id);
+      try {
+        const savedDraft = localStorage.getItem('hct_expense_draft');
+        if (savedDraft) {
+          const parsed = JSON.parse(savedDraft);
+          if (parsed && typeof parsed === 'object') initial = { ...initial, ...parsed };
+        }
+      } catch {
+        // ignore storage errors
+      }
+      setForm(initial);
       setBillFile(null);
+      setOcrHint('');
       setErrorMsg('');
       setDupWarning(null);
       setModalOpen(true);
       onClearAddSignal?.();
     }
   }, [openAddSignal, categories, floors, filters.floor_id, onClearAddSignal]);
+
+  // Auto-save new expense draft safely while typing
+  useEffect(() => {
+    if (modalOpen && !editingItem) {
+      try {
+        localStorage.setItem('hct_expense_draft', JSON.stringify(form));
+      } catch {
+        // ignore storage errors
+      }
+    }
+  }, [form, modalOpen, editingItem]);
 
   const openBillPreview = async (bill) => {
     const blob = await fetchProtectedBlob(`/bills/${bill.id}/file`);
@@ -166,6 +204,8 @@ export default function Expenses({
       quantity: item.quantity,
       unit: item.unit,
       unit_price: item.unit_price,
+      worker_id: item.worker_id ? String(item.worker_id) : '',
+      material_id: item.material_id ? String(item.material_id) : '',
       payment_method: item.payment_method,
       payment_status: item.payment_status || (item.pending_amount === 0 ? 'Paid' : item.paid_amount > 0 ? 'Partial' : 'Unpaid'),
       paid_amount: item.paid_amount,
@@ -203,6 +243,8 @@ export default function Expenses({
         category_id: Number(form.category_id),
         item_name: form.item_name.trim(),
         supplier_name: form.supplier_name.trim(),
+        worker_id: form.worker_id ? Number(form.worker_id) : null,
+        material_id: form.material_id ? Number(form.material_id) : null,
         quantity: qtyNum,
         unit: form.unit,
         unit_price: priceNum,
@@ -238,6 +280,13 @@ export default function Expenses({
         }
       }
 
+      if (!editingItem) {
+        try {
+          localStorage.removeItem('hct_expense_draft');
+        } catch {
+          // ignore
+        }
+      }
       setModalOpen(false);
       await loadExpenses();
       await onDataChanged?.();
@@ -304,7 +353,7 @@ export default function Expenses({
 
       {/* Filters */}
       <SectionCard>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
           <div className="relative">
             <Search className="h-4 w-4 text-[#86868B] absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -333,6 +382,26 @@ export default function Expenses({
             <option value="">{L('All 18 Categories', 'அனைத்து 18 வகைகள்')}</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>{L(c.name_en, c.name_ta)}</option>
+            ))}
+          </select>
+          <select
+            value={filters.worker_id}
+            onChange={(e) => setFilters((f) => ({ ...f, worker_id: e.target.value }))}
+            className="apple-input"
+          >
+            <option value="">{L('All Workers', 'அனைத்து தொழிலாளர்கள்')}</option>
+            {workers.map((w) => (
+              <option key={w.id} value={w.id}>{w.name}</option>
+            ))}
+          </select>
+          <select
+            value={filters.material_id}
+            onChange={(e) => setFilters((f) => ({ ...f, material_id: e.target.value }))}
+            className="apple-input"
+          >
+            <option value="">{L('All Materials', 'அனைத்து பொருட்கள்')}</option>
+            {materials.map((m) => (
+              <option key={m.id} value={m.id}>{m.material_name}</option>
             ))}
           </select>
           <select
@@ -601,6 +670,32 @@ export default function Expenses({
                   className="apple-input"
                 />
               </FormField>
+
+              <FormField label={L('Link to Worker (Optional)', 'தொழிலாளர் இணைப்பு')}>
+                <select
+                  value={form.worker_id || ''}
+                  onChange={(e) => setForm({ ...form, worker_id: e.target.value })}
+                  className="apple-input"
+                >
+                  <option value="">None</option>
+                  {workers.map((w) => (
+                    <option key={w.id} value={w.id}>{w.name} ({w.work_type})</option>
+                  ))}
+                </select>
+              </FormField>
+
+              <FormField label={L('Link to Material Stock (Optional)', 'பொருள் இருப்பு இணைப்பு')}>
+                <select
+                  value={form.material_id || ''}
+                  onChange={(e) => setForm({ ...form, material_id: e.target.value })}
+                  className="apple-input"
+                >
+                  <option value="">None</option>
+                  {materials.map((m) => (
+                    <option key={m.id} value={m.id}>{m.material_name} ({m.unit})</option>
+                  ))}
+                </select>
+              </FormField>
             </div>
 
             {/* Quantity, Unit, Unit Price, Total */}
@@ -698,22 +793,63 @@ export default function Expenses({
             {/* Bill Upload & Notes */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <FormField label={L('Bill / Receipt Upload', 'ரசீது பதிவேற்றம்')}>
-                <div className="flex gap-2">
-                  <select value={billType} onChange={(e) => setBillType(e.target.value)} className="apple-input !w-36 text-xs">
-                    <option value="bill_photo">Bill Photo</option>
-                    <option value="pdf_invoice">PDF Invoice</option>
-                    <option value="payment_screenshot">UPI Shot</option>
-                  </select>
-                  <label className="apple-input flex items-center gap-2 cursor-pointer text-xs text-[#0071E3] truncate">
-                    <Upload className="h-4 w-4 shrink-0" />
-                    <span className="truncate">{billFile ? billFile.name : 'Choose file'}</span>
-                    <input
-                      type="file"
-                      accept="image/*,application/pdf"
-                      className="hidden"
-                      onChange={(e) => setBillFile(e.target.files?.[0] || null)}
-                    />
-                  </label>
+                <div className="space-y-2">
+                  <div className="flex gap-2">
+                    <select value={billType} onChange={(e) => setBillType(e.target.value)} className="apple-input !w-36 text-xs">
+                      <option value="bill_photo">Bill Photo</option>
+                      <option value="pdf_invoice">PDF Invoice</option>
+                      <option value="payment_screenshot">UPI Shot</option>
+                    </select>
+                    <label className="apple-input flex items-center gap-2 cursor-pointer text-xs text-[#0071E3] truncate">
+                      <Upload className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{billFile ? billFile.name : 'Choose file'}</span>
+                      <input
+                        type="file"
+                        accept="image/*,application/pdf"
+                        className="hidden"
+                        onChange={(e) => {
+                          setBillFile(e.target.files?.[0] || null);
+                          setOcrHint('');
+                        }}
+                      />
+                    </label>
+                  </div>
+                  {billFile && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="gold"
+                      disabled={scanningOcr}
+                      onClick={async () => {
+                        setScanningOcr(true);
+                        setOcrHint('');
+                        try {
+                          const fd = new FormData();
+                          fd.append('file', billFile);
+                          const res = await api.scanBillOcr(fd);
+                          const ocr = res.ocr || {};
+                          setForm((prev) => ({
+                            ...prev,
+                            expense_date: ocr.bill_date || prev.expense_date,
+                            supplier_name: ocr.supplier_name || prev.supplier_name,
+                            bill_number: ocr.bill_number || prev.bill_number,
+                            item_name: ocr.item_summary && !prev.item_name ? ocr.item_summary : prev.item_name,
+                            unit_price: ocr.total_amount && !prev.unit_price ? ocr.total_amount : prev.unit_price,
+                            quantity: ocr.total_amount && !prev.unit_price ? 1 : prev.quantity,
+                          }));
+                          setOcrHint(ocr.note || 'OCR fields pre-filled. Please verify.');
+                        } catch (err) {
+                          setOcrHint(err.message);
+                        } finally {
+                          setScanningOcr(false);
+                        }
+                      }}
+                    >
+                      <ScanSearch className="h-3.5 w-3.5" />
+                      {scanningOcr ? 'Scanning...' : 'Scan Bill (OCR)'}
+                    </Button>
+                  )}
+                  {ocrHint && <p className="text-[11px] text-[#0071E3]">{ocrHint}</p>}
                 </div>
               </FormField>
 

@@ -28,6 +28,9 @@ import TimelineTasks from './pages/TimelineTasks';
 import Inspections from './pages/Inspections';
 import WhatsappCenter from './pages/WhatsappCenter';
 import AiAssistant from './pages/AiAssistant';
+import RoomProgress from './pages/RoomProgress';
+import CalendarReminders from './pages/CalendarReminders';
+import ActivityHistory from './pages/ActivityHistory';
 import { api, getActiveProjectId, setActiveProjectId, setAuthToken } from './services/api';
 import { currentMonthISO } from './utils/format';
 
@@ -50,10 +53,13 @@ const ADMIN_TABS = new Set([
   'updates',
   'dailyReports',
   'tasks',
+  'rooms',
+  'calendar',
   'inspections',
   'whatsapp',
   'assistant',
   'reports',
+  'activity',
   'settings',
 ]);
 
@@ -65,6 +71,8 @@ const ENGINEER_TABS = new Set([
   'updates',
   'dailyReports',
   'tasks',
+  'rooms',
+  'calendar',
   'inspections',
   'inventory',
   'labour',
@@ -87,6 +95,7 @@ const ACCOUNTANT_TABS = new Set([
   'payments',
   'labour',
   'suppliers',
+  'calendar',
   'analytics',
   'advisor',
   'whatsapp',
@@ -202,6 +211,39 @@ export default function App() {
   const [activeTab, setActiveTab] = useState(initialRoute.adminTab);
   const [ownerTab, setOwnerTab] = useState(initialRoute.ownerTab);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [notifications, setNotifications] = useState([]);
+
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      return localStorage.getItem('hct_dark_mode') === 'true';
+    } catch {
+      return false;
+    }
+  });
+  const [recentTabs, setRecentTabs] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('hct_recent_tabs') || '[]');
+    } catch {
+      return [];
+    }
+  });
+  const [favouriteTabs, setFavouriteTabs] = useState(() => {
+    try {
+      return JSON.parse(localStorage.getItem('hct_fav_tabs') || '["dashboard","expenses","bills"]');
+    } catch {
+      return ['dashboard', 'expenses', 'bills'];
+    }
+  });
+  const [quickModuleSignal, setQuickModuleSignal] = useState('');
+
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark-mode', darkMode);
+    try {
+      localStorage.setItem('hct_dark_mode', String(darkMode));
+    } catch {
+      // ignore
+    }
+  }, [darkMode]);
 
   const [lang, setLang] = useState('bi');
   const [selectedMonth, setSelectedMonth] = useState(currentMonthISO());
@@ -259,10 +301,32 @@ export default function App() {
       const cleanTab = sanitizeTabForRole(user?.role, nextTab);
       if (cleanTab !== 'expenses') setFloorFilterForExpenses('');
       setActiveTab(cleanTab);
+      setRecentTabs((prev) => {
+        const next = [cleanTab, ...prev.filter((t) => t !== cleanTab)].slice(0, 6);
+        try {
+          localStorage.setItem('hct_recent_tabs', JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        return next;
+      });
       writeHistory(replace ? 'replace' : 'push', staffPortal, cleanTab, projectIdOverride ?? activeProjectId);
     },
     [user?.role, staffPortal, activeProjectId]
   );
+
+  const toggleFavouriteTab = useCallback((tabId) => {
+    setFavouriteTabs((prev) => {
+      const exists = prev.includes(tabId);
+      const next = exists ? prev.filter((x) => x !== tabId) : [...prev, tabId];
+      try {
+        localStorage.setItem('hct_fav_tabs', JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   const navigateOwnerTab = useCallback(
     (nextTab, { replace = false, projectIdOverride = null } = {}) => {
@@ -366,6 +430,7 @@ export default function App() {
       });
       const notifReq = api.getNotifications().then((res) => {
         setUnreadCount(res?.unread_count || 0);
+        setNotifications(res?.notifications || []);
         return res;
       });
 
@@ -489,6 +554,8 @@ export default function App() {
         onTabChange={navigateOwnerTab}
         lang={lang}
         onLangChange={setLang}
+        darkMode={darkMode}
+        onToggleDarkMode={() => setDarkMode((v) => !v)}
         project={activeProjectObj}
         projects={projects}
         unreadCount={unreadCount}
@@ -516,10 +583,13 @@ export default function App() {
             onNavigate={navigateOwnerTab}
             dashboard={dashboard}
             analytics={analytics}
+            categories={categories}
+            floors={floors}
             user={user}
             lang={lang}
             onUserUpdated={setUser}
             onNotificationsChanged={setUnreadCount}
+            onRefreshCore={refreshCore}
           />
         </ErrorBoundary>
       </OwnerLayout>
@@ -532,6 +602,25 @@ export default function App() {
     setOpenAddExpenseSignal(true);
   };
 
+  const handleQuickModuleAction = (tabId, signal) => {
+    setQuickModuleSignal(signal);
+    navigateAdminTab(tabId);
+  };
+
+  const handleMarkNotifRead = async (id) => {
+    await api.markNotificationRead(id);
+    const nRes = await api.getNotifications();
+    setNotifications(nRes.notifications || []);
+    setUnreadCount(nRes.unread_count || 0);
+  };
+
+  const handleMarkAllNotifRead = async () => {
+    await api.markAllNotificationsRead();
+    const nRes = await api.getNotifications();
+    setNotifications(nRes.notifications || []);
+    setUnreadCount(nRes.unread_count || 0);
+  };
+
   const nextCodeHint = `MDH-${String(Math.max(1, projects.length + 1)).padStart(4, '0')}`;
 
   return (
@@ -540,6 +629,14 @@ export default function App() {
       onTabChange={navigateAdminTab}
       lang={lang}
       onLangChange={setLang}
+      darkMode={darkMode}
+      onToggleDarkMode={() => setDarkMode((v) => !v)}
+      recentTabs={recentTabs}
+      favouriteTabs={favouriteTabs}
+      onToggleFavourite={toggleFavouriteTab}
+      notifications={notifications}
+      onMarkNotificationRead={handleMarkNotifRead}
+      onMarkAllNotificationsRead={handleMarkAllNotifRead}
       project={activeProjectObj}
       projects={projects}
       unreadCount={unreadCount}
@@ -605,6 +702,7 @@ export default function App() {
           lang={lang}
           loading={coreLoading}
           onNavigate={navigateAdminTab}
+          onQuickAction={handleQuickModuleAction}
           onAddExpense={handleQuickAddExpense}
           onRefresh={refreshCore}
           selectedMonth={selectedMonth}
@@ -700,15 +798,57 @@ export default function App() {
       )}
 
       {activeTab === 'inventory' && (
-        <Inventory key={`inv-${activeProjectId}`} categories={categories} floors={floors} lang={lang} />
+        <Inventory
+          key={`inv-${activeProjectId}`}
+          categories={categories}
+          floors={floors}
+          lang={lang}
+          quickSignal={quickModuleSignal}
+          onClearQuickSignal={() => setQuickModuleSignal('')}
+        />
       )}
 
       {activeTab === 'labour' && (
-        <Labour key={`lab-${activeProjectId}`} floors={floors} lang={lang} onDataChanged={refreshCore} />
+        <Labour
+          key={`lab-${activeProjectId}`}
+          floors={floors}
+          lang={lang}
+          onDataChanged={refreshCore}
+          quickSignal={quickModuleSignal}
+          onClearQuickSignal={() => setQuickModuleSignal('')}
+        />
       )}
 
       {activeTab === 'suppliers' && (
-        <Suppliers key={`sup-${activeProjectId}`} lang={lang} />
+        <Suppliers
+          key={`sup-${activeProjectId}`}
+          lang={lang}
+          floors={floors}
+          quickSignal={quickModuleSignal}
+          onClearQuickSignal={() => setQuickModuleSignal('')}
+        />
+      )}
+
+      {activeTab === 'rooms' && (
+        <RoomProgress
+          key={`rooms-${activeProjectId}`}
+          floors={floors}
+          lang={lang}
+          userRole={user?.role}
+        />
+      )}
+
+      {activeTab === 'calendar' && (
+        <CalendarReminders
+          key={`cal-${activeProjectId}`}
+          lang={lang}
+          userRole={user?.role}
+          onNavigate={navigateAdminTab}
+        />
+      )}
+
+      {activeTab === 'activity' && (
+        <ActivityHistory key={`act-${activeProjectId}`} lang={lang} />
       )}
 
       {activeTab === 'budget' && (

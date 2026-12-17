@@ -18,7 +18,7 @@ const WORK_TYPES = [
   { en: 'Labour Contractor', ta: 'கூலி ஒப்பந்ததாரர்' },
 ];
 
-export default function Labour({ floors = [], lang, onDataChanged }) {
+export default function Labour({ floors = [], lang, onDataChanged, quickSignal, onClearQuickSignal }) {
   const L = useLabel(lang);
   const [workers, setWorkers] = useState([]);
   const [contractors, setContractors] = useState([]);
@@ -106,6 +106,16 @@ export default function Labour({ floors = [], lang, onDataChanged }) {
   useEffect(() => {
     loadAll();
   }, [loadAll]);
+
+  useEffect(() => {
+    if (quickSignal === 'add-worker') {
+      openWorkerModal(null);
+      onClearQuickSignal?.();
+    } else if (quickSignal === 'record-wage') {
+      openTxModal();
+      onClearQuickSignal?.();
+    }
+  }, [quickSignal, onClearQuickSignal]);
 
   const openAttendanceModal = () => {
     if (!workers.length) {
@@ -334,6 +344,7 @@ export default function Labour({ floors = [], lang, onDataChanged }) {
           { id: 'contractors', label: `Contractors (${contractors.length})` },
           { id: 'attendance', label: `Attendance (${attendance.length})` },
           { id: 'payments', label: `Payments (${transactions.length})` },
+          { id: 'monthly', label: 'Monthly Salary' },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -522,6 +533,64 @@ export default function Labour({ floors = [], lang, onDataChanged }) {
               </table>
             </div>
           )
+        ) : subTab === 'monthly' ? (
+          (() => {
+            const monthMap = new Map();
+            for (const a of attendance) {
+              const m = String(a.work_date || '').slice(0, 7);
+              if (!m) continue;
+              if (!monthMap.has(m)) monthMap.set(m, { month: m, days: 0, earned: 0, advances: 0, paid: 0 });
+              const row = monthMap.get(m);
+              row.days += Number(a.day_units || 0);
+              row.earned += Number(a.earned_amount || 0);
+            }
+            for (const t of transactions) {
+              const m = String(t.transaction_date || '').slice(0, 7);
+              if (!m) continue;
+              if (!monthMap.has(m)) monthMap.set(m, { month: m, days: 0, earned: 0, advances: 0, paid: 0 });
+              const row = monthMap.get(m);
+              if (t.transaction_type === 'advance') row.advances += Number(t.amount || 0);
+              row.paid += Number(t.amount || 0);
+            }
+            const monthlyRows = Array.from(monthMap.values()).sort((a, b) => b.month.localeCompare(a.month));
+            if (monthlyRows.length === 0) {
+              return (
+                <EmptyState
+                  icon={CalendarCheck}
+                  title="No monthly salary records yet"
+                  description="Mark attendance and record wage payments to view monthly salary totals."
+                />
+              );
+            }
+            return (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse text-sm">
+                  <thead>
+                    <tr className="border-b border-[#E5E5EA] bg-[#F5F5F7]/70 text-[11px] font-semibold uppercase text-[#6E6E73]">
+                      <th className="py-3 px-4">Month</th>
+                      <th className="py-3 px-4 text-right">Work Days</th>
+                      <th className="py-3 px-4 text-right">Wages Earned</th>
+                      <th className="py-3 px-4 text-right">Advances Given</th>
+                      <th className="py-3 px-4 text-right">Total Paid</th>
+                      <th className="py-3 px-4 text-right">Net Balance</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#F2F2F7] tabular-nums">
+                    {monthlyRows.map((m) => (
+                      <tr key={m.month} className="hover:bg-[#F5F5F7]/40 transition">
+                        <td className="py-3 px-4 font-semibold text-[#0B162C]">{m.month}</td>
+                        <td className="py-3 px-4 text-right text-xs">{m.days}d</td>
+                        <td className="py-3 px-4 text-right font-medium">{formatINR(m.earned)}</td>
+                        <td className="py-3 px-4 text-right text-xs text-purple-700">{formatINR(m.advances)}</td>
+                        <td className="py-3 px-4 text-right text-emerald-700 font-semibold">{formatINR(m.paid)}</td>
+                        <td className="py-3 px-4 text-right font-bold text-red-600">{formatINR(m.earned - m.paid)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            );
+          })()
         ) : transactions.length === 0 ? (
           <EmptyState
             icon={IndianRupee}

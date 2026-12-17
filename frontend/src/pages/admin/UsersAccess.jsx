@@ -64,6 +64,8 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
     role: 'HOUSE_OWNER',
     is_active: true,
     assigned_project_ids: [],
+    can_add_expense: false,
+    can_upload_bill: false,
   });
   const [showFormPwd, setShowFormPwd] = useState(false);
 
@@ -105,6 +107,8 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
       role: defaultRole,
       is_active: true,
       assigned_project_ids: [],
+      can_add_expense: false,
+      can_upload_bill: false,
     });
     setShowFormPwd(false);
     setErrMsg('');
@@ -121,6 +125,14 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
       role: u.role,
       is_active: Boolean(u.is_active),
       assigned_project_ids: (u.assigned_projects || []).map((p) => Number(p.project_id)),
+      can_add_expense: Boolean(
+        u.permissions?.can_add_expense ||
+          (u.assigned_projects || []).some((p) => p.can_add_expense)
+      ),
+      can_upload_bill: Boolean(
+        u.permissions?.can_upload_bill ||
+          (u.assigned_projects || []).some((p) => p.can_upload_bill)
+      ),
     });
     setShowFormPwd(false);
     setErrMsg('');
@@ -166,6 +178,10 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
           ...(form.password ? { password: form.password } : {}),
           assigned_project_ids: form.role === 'SUPER_ADMIN' ? [] : form.assigned_project_ids,
         });
+        await api.setUserPermissions(editing.id, {
+          can_add_expense: Boolean(form.can_add_expense),
+          can_upload_bill: Boolean(form.can_upload_bill),
+        });
         setBanner(`Updated account for ${form.full_name}.`);
         if (form.password) {
           setSharedCreds({
@@ -177,7 +193,13 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
           });
         }
       } else {
-        await api.createUser(form);
+        const res = await api.createUser(form);
+        if (res?.user?.id && form.role === 'HOUSE_OWNER') {
+          await api.setUserPermissions(res.user.id, {
+            can_add_expense: Boolean(form.can_add_expense),
+            can_upload_bill: Boolean(form.can_upload_bill),
+          });
+        }
         setBanner(`Created ${form.role} account for ${form.full_name}.`);
         setSharedCreds({
           full_name: form.full_name,
@@ -423,6 +445,20 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
                       <div className="text-[10.5px] text-[#64748B] mt-0.5">
                         {getPortalLoginPath(u.role)}
                       </div>
+                      {u.role === 'HOUSE_OWNER' && (
+                        <div className="mt-1 flex flex-wrap gap-1">
+                          {(u.permissions?.can_add_expense || (u.assigned_projects || []).some((ap) => ap.can_add_expense)) && (
+                            <span className="rounded bg-emerald-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-emerald-700">
+                              Can Add Expense
+                            </span>
+                          )}
+                          {(u.permissions?.can_upload_bill || (u.assigned_projects || []).some((ap) => ap.can_upload_bill)) && (
+                            <span className="rounded bg-blue-50 px-1.5 py-0.5 text-[9.5px] font-semibold text-[#0071E3]">
+                              Can Upload Bills
+                            </span>
+                          )}
+                        </div>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-xs">
                       {u.role === 'SUPER_ADMIN' ? (
@@ -704,6 +740,29 @@ export default function UsersAccess({ projects = [], currentUser, lang, onPortfo
                   </label>
                 ))}
               </div>
+              {form.role === 'HOUSE_OWNER' && (
+                <div className="pt-2 border-t border-black/[0.06] space-y-1.5">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-[#0B162C]">
+                    Permitted Owner Actions (Optional)
+                  </p>
+                  <label className="flex items-center gap-2 text-xs text-[#424245] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.can_add_expense)}
+                      onChange={(e) => setForm({ ...form, can_add_expense: e.target.checked })}
+                    />
+                    Allow House Owner to add permitted expenses
+                  </label>
+                  <label className="flex items-center gap-2 text-xs text-[#424245] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={Boolean(form.can_upload_bill)}
+                      onChange={(e) => setForm({ ...form, can_upload_bill: e.target.checked })}
+                    />
+                    Allow House Owner to upload bills & invoices
+                  </label>
+                </div>
+              )}
             </div>
           )}
         </form>

@@ -10,13 +10,14 @@ export function createUsersRouter(db) {
   router.get('/', requireSuperAdmin, async (req, res) => {
     const roleFilter = req.query.role ? normalizeRole(req.query.role) : null;
     const users = await db.all(
-      `SELECT id, full_name, email, phone, role, preferred_lang, is_active, last_login_at, created_at
+      `SELECT id, full_name, email, phone, role, preferred_lang, is_active, permissions_json, last_login_at, created_at
        FROM users
        ORDER BY CASE role WHEN 'SUPER_ADMIN' THEN 0 WHEN 'PROJECT_ADMIN' THEN 1 ELSE 2 END, full_name ASC`
     );
 
     const assignments = await db.all(
-      `SELECT pa.user_id, pa.project_id, pa.assignment_role, p.project_name, p.project_code
+      `SELECT pa.user_id, pa.project_id, pa.assignment_role, pa.can_add_expense, pa.can_upload_bill,
+              p.project_name, p.project_code
        FROM project_assignments pa
        JOIN projects p ON p.id = pa.project_id AND p.is_deleted = FALSE`
     );
@@ -28,14 +29,25 @@ export function createUsersRouter(db) {
         project_name: a.project_name,
         project_code: a.project_code,
         assignment_role: a.assignment_role,
+        can_add_expense: Boolean(a.can_add_expense),
+        can_upload_bill: Boolean(a.can_upload_bill),
       });
     }
 
-    let list = users.map((u) => ({
-      ...u,
-      role: normalizeRole(u.role),
-      assigned_projects: assignMap.get(u.id) || [],
-    }));
+    let list = users.map((u) => {
+      let parsedPerms = {};
+      try {
+        parsedPerms = u.permissions_json ? JSON.parse(u.permissions_json) : {};
+      } catch {
+        parsedPerms = {};
+      }
+      return {
+        ...u,
+        role: normalizeRole(u.role),
+        permissions: parsedPerms,
+        assigned_projects: assignMap.get(u.id) || [],
+      };
+    });
 
     if (roleFilter) {
       list = list.filter((u) => u.role === roleFilter);
@@ -241,6 +253,57 @@ export function createUsersRouter(db) {
       });
 
       res.json({ updated: true, id: targetId, email: existing.email, role: normalizeRole(existing.role) });
+    } catch (err) {
+      res.status(400).json({ error: err.message });
+    }
+  });
+
+  // Super Admin updates granular permissions for an Owner / user account across assigned projects
+  router.put('/:id/permissions', requireSuperAdmin, async (req, res) => {
+    try {
+      const targetId = Number(req.params.id);
+      const existing = await db.get('SELECT * FROM users WHERE id = $1', [targetId]);
+      if (!existing) return res.status(404).json({ error: 'User not found.' });
+
+      const canAddExpense = Boolean(req.body.can_add_expense);
+      const canUploadBill = Boolean(req.body.can_upload_bill);
+      const nextPerms = {
+        can_add_expense: canAddExpense,
+        can_upload_bill: canUploadBill,
+      };
+
+      await db.run(
+        'UPDATE users SET permissions_json = $1, updated_at = NOW() WHERE id = $2',
+        [JSON.stringify(nextPerms), targetId]
+      );
+
+      if (req.body.project_id) {
+        await db.run(
+          `UPDATE project_assignments
+           SET can_add_expense = $1, can_upload_bill = $2
+           WHERE user_id = $3 AND project_id = $4`,
+          [canAddExpense, canUploadBill, targetId, Number(req.body.project_id)]
+        );
+      } else {
+        await db.run(
+          `UPDATE project_assignments
+           SET can_add_expense = $1, can_upload_bill = $2
+           WHERE user_id = $3`,
+          [canAddExpense, canUploadBill, targetId]
+        );
+      }
+
+      await writeAuditLog(db, {
+        userId: req.user.id,
+        projectId: req.body.project_id ? Number(req.body.project_id) : null,
+        entityType: 'user',
+        entityId: targetId,
+        action: 'UPDATE',
+        summary: `Updated permissions for ${existing.full_name}: add_expense=${canAddExpense}, upload_bill=${canUploadBill}`,
+        newData: nextPerms,
+      });
+
+      res.json({ updated: true, id: targetId, permissions: nextPerms });
     } catch (err) {
       res.status(400).json({ error: err.message });
     }

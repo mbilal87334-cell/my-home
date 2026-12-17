@@ -3,6 +3,7 @@ import multer from 'multer';
 import crypto from 'node:crypto';
 import { notifyProjectOwners, writeAuditLog } from '../db/database.js';
 import { createStorageService, validateFileMagicBytes } from '../services/storageService.js';
+import { runBillOcr } from '../services/ocrService.js';
 
 export function createBillsRouter(db, billsDir) {
   const router = Router();
@@ -20,6 +21,27 @@ export function createBillsRouter(db, billsDir) {
 
   router.get('/storage-info', (_req, res) => {
     res.json(storage.getStatus());
+  });
+
+  router.post('/ocr', upload.single('file'), async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({ error: 'Please select a bill image or PDF to scan.' });
+      }
+      if (!validateFileMagicBytes(req.file.buffer, req.file.mimetype)) {
+        return res.status(400).json({
+          error: 'Security check failed: File contents do not match the declared image/PDF file type.',
+        });
+      }
+      const ocr = await runBillOcr({
+        buffer: req.file.buffer,
+        mimeType: req.file.mimetype,
+        filename: req.file.originalname,
+      });
+      res.json({ ocr });
+    } catch (err) {
+      res.status(400).json({ error: err.message || 'OCR scan failed.' });
+    }
   });
 
   router.get('/', async (req, res) => {

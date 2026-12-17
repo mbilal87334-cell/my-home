@@ -20,11 +20,15 @@ import {
   CalendarClock,
   MessageCircle,
   X,
+  Truck,
+  UserPlus,
+  CreditCard,
+  AlertTriangle,
 } from 'lucide-react';
 import { useState } from 'react';
 import { formatINR, formatDateDisplay, currentMonthISO } from '../utils/format';
 import { useLabel } from '../i18n/translations';
-import { FloorSpendingChart, MaterialVsLabourRing, MonthlyBarChart } from '../components/Charts';
+import { FloorSpendingChart, MaterialVsLabourRing, PeriodExpenseChart } from '../components/Charts';
 import { Button, EmptyState, KpiCard, Modal, PageHeader, SectionCard, StatusBadge } from '../components/ui';
 import { api, fetchProtectedBlob } from '../services/api';
 
@@ -34,6 +38,7 @@ export default function Dashboard({
   lang,
   loading = false,
   onNavigate,
+  onQuickAction,
   onAddExpense,
   onRefresh,
   selectedMonth,
@@ -73,6 +78,7 @@ export default function Dashboard({
     stages = [],
     recent_expenses = [],
     recent_bills = [],
+    upcoming_payments = [],
     floor_breakdown = [],
   } = dashboard;
 
@@ -128,33 +134,111 @@ export default function Dashboard({
         }
       />
 
-      {/* Quick Action Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
-        <Button variant="primary" className="justify-start" onClick={() => onNavigate('design3d')}>
-          <Box className="h-4 w-4 text-[#E6C574]" />
-          <span>{L('3D Home View', '3D பார்வை')}</span>
-        </Button>
-        <Button variant="gold" className="justify-start" onClick={() => onNavigate('assistant')}>
-          <Bot className="h-4 w-4 text-[#0B162C]" />
-          <span>{L('Ask AI Copilot', 'AI உதவியாளர்')}</span>
-        </Button>
-        <Button variant="secondary" className="justify-start" onClick={() => onNavigate('dailyReports')}>
-          <FileText className="h-4 w-4 text-[#0B162C]" />
-          <span>{L('Daily Reports', 'தினசரி அறிக்கை')}</span>
-        </Button>
-        <Button variant="secondary" className="justify-start" onClick={() => onNavigate('tasks')}>
-          <CalendarClock className="h-4 w-4 text-[#132347]" />
-          <span>{L('Timeline Tasks', 'கால அட்டவணை')}</span>
-        </Button>
-        <Button variant="secondary" className="justify-start" onClick={() => onNavigate('inspections')}>
-          <ClipboardCheck className="h-4 w-4 text-emerald-700" />
-          <span>{L('Quality & Safety', 'தரம் & பாதுகாப்பு')}</span>
-        </Button>
-        <Button variant="secondary" className="justify-start" onClick={() => onNavigate('whatsapp')}>
-          <MessageCircle className="h-4 w-4 text-emerald-600" />
-          <span>{L('WhatsApp Alerts', 'வாட்ஸ்அப்')}</span>
-        </Button>
-      </div>
+      {/* Dedicated 8 Quick Access Actions + Smart Feature Shortcuts */}
+      <SectionCard
+        title={L('Quick Access Actions', 'விரைவு செயல்கள்')}
+        subtitle={L('Complete everyday construction tasks in one click', 'ஒரே கிளிக்கில் கட்டுமான பணிகளை செய்யுங்கள்')}
+      >
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+          <Button variant="primary" className="justify-start" onClick={onAddExpense}>
+            <Plus className="h-4 w-4 text-[#E6C574]" />
+            <span>{L('+ Add Expense', '+ செலவு சேர்')}</span>
+          </Button>
+          <Button variant="secondary" className="justify-start" onClick={() => onNavigate('bills')}>
+            <Upload className="h-4 w-4 text-[#0071E3]" />
+            <span>{L('+ Upload Bill', '+ ரசீது பதிவேற்று')}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            className="justify-start"
+            onClick={() => (onQuickAction ? onQuickAction('inventory', 'add-material') : onNavigate('inventory'))}
+          >
+            <Boxes className="h-4 w-4 text-emerald-700" />
+            <span>{L('+ Add Material', '+ பொருள் சேர்')}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            className="justify-start"
+            onClick={() => (onQuickAction ? onQuickAction('labour', 'add-worker') : onNavigate('labour'))}
+          >
+            <UserPlus className="h-4 w-4 text-indigo-600" />
+            <span>{L('+ Add Worker', '+ தொழிலாளர் சேர்')}</span>
+          </Button>
+          <Button
+            variant="secondary"
+            className="justify-start"
+            onClick={() => (onQuickAction ? onQuickAction('suppliers', 'add-supplier') : onNavigate('suppliers'))}
+          >
+            <Truck className="h-4 w-4 text-amber-700" />
+            <span>{L('+ Add Supplier', '+ சப்ளையர் சேர்')}</span>
+          </Button>
+          <Button variant="secondary" className="justify-start" onClick={() => onNavigate('payments')}>
+            <CreditCard className="h-4 w-4 text-emerald-600" />
+            <span>{L('+ Record Payment', '+ கட்டணம் பதிவு')}</span>
+          </Button>
+          <Button variant="secondary" className="justify-start" onClick={() => onNavigate('reports')}>
+            <FileSpreadsheet className="h-4 w-4 text-[#0B162C]" />
+            <span>{L('View Reports', 'அறிக்கைகள்')}</span>
+          </Button>
+          <Button
+            variant="gold"
+            className="justify-start"
+            onClick={() => setEditingStages(true)}
+          >
+            <SlidersHorizontal className="h-4 w-4 text-[#0B162C]" />
+            <span>{L('Update Progress', 'முன்னேற்றம் மாற்று')}</span>
+          </Button>
+        </div>
+        <div className="mt-2.5 flex flex-wrap gap-2">
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('design3d')}>
+            <Box className="h-3.5 w-3.5" /> 3D Home View
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('assistant')}>
+            <Bot className="h-3.5 w-3.5" /> AI Copilot
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('dailyReports')}>
+            <FileText className="h-3.5 w-3.5" /> Daily Reports
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('tasks')}>
+            <CalendarClock className="h-3.5 w-3.5" /> Timeline Tasks
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('inspections')}>
+            <ClipboardCheck className="h-3.5 w-3.5" /> Quality & Safety
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => onNavigate('whatsapp')}>
+            <MessageCircle className="h-3.5 w-3.5" /> WhatsApp Alerts
+          </Button>
+        </div>
+      </SectionCard>
+
+      {/* Budget Warning Notification */}
+      {(kpis.is_over_budget || Number(kpis.budget_used_pct) >= 85) && (
+        <div
+          className={`rounded-2xl border px-4 py-3 flex flex-wrap items-center justify-between gap-3 ${
+            kpis.is_over_budget
+              ? 'bg-red-50 border-red-200 text-red-900'
+              : 'bg-amber-50 border-amber-200 text-amber-900'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 text-xs sm:text-sm font-medium">
+            <AlertTriangle className={`h-4.5 w-4.5 shrink-0 ${kpis.is_over_budget ? 'text-red-600' : 'text-amber-600'}`} />
+            <span>
+              {kpis.is_over_budget
+                ? L(
+                    `Budget Overrun Alert: Spending has exceeded total construction budget by ${formatINR(Math.abs(kpis.remaining_budget))}.`,
+                    `பட்ஜெட் எச்சரிக்கை: செலவு மொத்த பட்ஜெட்டை ${formatINR(Math.abs(kpis.remaining_budget))} தாண்டியுள்ளது.`
+                  )
+                : L(
+                    `Budget Warning: ${kpis.budget_used_pct}% of construction budget has already been utilized.`,
+                    `பட்ஜெட் எச்சரிக்கை: கட்டுமான பட்ஜெட்டில் ${kpis.budget_used_pct}% பயன்படுத்தப்பட்டுள்ளது.`
+                  )}
+            </span>
+          </div>
+          <Button size="sm" variant="secondary" onClick={() => onNavigate('advisor')}>
+            {L('Open AI Forecast', 'AI பகுப்பாய்வு')}
+          </Button>
+        </div>
+      )}
 
       {/* Budget Utilization Banner */}
       <SectionCard>
@@ -273,12 +357,26 @@ export default function Dashboard({
           icon={Layers}
           tone="purple"
         />
+        <KpiCard
+          title={L("Today's Expenses", 'இன்றைய செலவு')}
+          value={formatINR(kpis.today_expenses || 0)}
+          subtitle={`${L('Paid Today:', 'இன்று செலுத்தியது:')} ${formatINR(kpis.today_paid || 0)}`}
+          icon={CalendarCheck}
+          tone="blue"
+        />
+        <KpiCard
+          title={L("This Month's Expenses", 'இந்த மாத செலவு')}
+          value={formatINR(kpis.monthly_expenses || 0)}
+          subtitle={`${L('Total Bills:', 'மொத்த ரசீதுகள்:')} ${kpis.bill_count || 0}`}
+          icon={FileText}
+          tone="neutral"
+        />
       </div>
 
-      {/* Charts Row: Monthly Expense Chart + Floor-wise Spending Chart */}
+      {/* Charts Row: Daily/Weekly/Monthly/Yearly Expense Chart + Floor-wise Spending Chart */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <SectionCard
-          title={L('Monthly Expense Chart', 'மாதாந்திர செலவு வரைபடம்')}
+          title={L('Expense Trend (Daily / Weekly / Monthly / Yearly)', 'செலவு போக்கு வரைபடம்')}
           action={
             <button
               type="button"
@@ -289,8 +387,11 @@ export default function Dashboard({
             </button>
           }
         >
-          <MonthlyBarChart
-            data={analytics?.monthly_series || []}
+          <PeriodExpenseChart
+            daily={analytics?.daily_series || []}
+            weekly={analytics?.weekly_series || []}
+            monthly={analytics?.monthly_series || []}
+            yearly={analytics?.yearly_series || []}
             emptyText={L('No expenses recorded yet. Add your construction bills to begin.', 'இதுவரை செலவுகள் இல்லை.')}
           />
         </SectionCard>
@@ -456,6 +557,56 @@ export default function Dashboard({
           )}
         </SectionCard>
       </div>
+
+      {/* Upcoming Payments & Dues */}
+      <SectionCard
+        title={L('Upcoming & Pending Payments', 'வரவிருக்கும் & நிலுவை கட்டணங்கள்')}
+        subtitle={L('Unpaid supplier bills, worker pending balances & payment reminders', 'நிலுவையில் உள்ள சப்ளையர் பில்கள் & கூலி')}
+        action={
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => onNavigate('calendar')}
+              className="text-xs font-semibold text-[#C8A24D] hover:underline"
+            >
+              {L('Calendar', 'நாள்காட்டி')}
+            </button>
+            <button
+              type="button"
+              onClick={() => onNavigate('payments')}
+              className="inline-flex items-center gap-1 text-xs font-semibold text-[#0071E3] hover:underline"
+            >
+              {L('Manage Payments', 'கட்டணம்')} <ArrowUpRight className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        }
+      >
+        {!upcoming_payments.length ? (
+          <p className="text-xs text-[#6E6E73] py-2">
+            {L('All recorded supplier bills and worker balances are up to date.', 'நிலுவைத் தொகை எதுவும் இல்லை.')}
+          </p>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {upcoming_payments.slice(0, 6).map((up, idx) => (
+              <div
+                key={`${up.kind}-${up.id}-${idx}`}
+                className="rounded-xl border border-black/[0.06] bg-[#FAFAFB] px-3.5 py-2.5 flex items-center justify-between gap-2"
+              >
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-[#0B162C] truncate">{up.title}</p>
+                  <p className="text-[11px] text-[#6E6E73]">
+                    {up.kind.toUpperCase()} • {formatDateDisplay(up.due_date)}
+                    {up.is_overdue && <span className="ml-1 text-red-600 font-semibold">(Due)</span>}
+                  </p>
+                </div>
+                <span className="text-xs font-bold tabular-nums text-red-600 shrink-0">
+                  {formatINR(up.amount)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
+      </SectionCard>
 
       {/* Protected Bill Preview Modal */}
       <Modal

@@ -1,8 +1,212 @@
 import { Router } from 'express';
 import { round2, writeAuditLog } from '../db/database.js';
+import { requireFinanceWritesOnly } from '../middleware/auth.js';
+import { getProjectFloorOrThrow } from '../middleware/projectContext.js';
+
+const VALID_PO_STATUSES = ['Draft', 'Ordered', 'Delivered', 'Cancelled'];
 
 export function createSuppliersRouter(db) {
   const router = Router();
+
+  router.get('/purchase-orders', async (req, res) => {
+    try {
+      const pid = req.projectId;
+      const rows = await db.all(
+        `SELECT po.*, s.name AS supplier_name, f.name_en AS floor_name_en
+         FROM purchase_orders po
+         LEFT JOIN suppliers s ON s.id = po.supplier_id
+         LEFT JOIN floors f ON f.id = po.floor_id
+         WHERE po.project_id = $1 AND po.is_deleted = FALSE
+         ORDER BY po.order_date DESC, po.id DESC`,
+        [pid]
+      );
+      res.json({ purchase_orders: rows });
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message || 'Failed to load purchase orders.' });
+    }
+  });
+
+  router.post('/purchase-orders', requireFinanceWritesOnly, async (req, res) => {
+    try {
+      const pid = req.projectId;
+      const {
+        supplier_id = null,
+        floor_id = null,
+        po_number = '',
+        order_date = new Date().toISOString().slice(0, 10),
+        expected_date = '',
+        material_name,
+        quantity = 1,
+        unit = 'Units',
+        unit_price = 0,
+        status = 'Ordered',
+        notes = '',
+      } = req.body;
+
+      const cleanMaterial = String(material_name || '').trim();
+      if (!cleanMaterial) return res.status(400).json({ error: 'Material name is required for Purchase Order.' });
+      if (!VALID_PO_STATUSES.includes(status)) return res.status(400).json({ error: 'Invalid PO status.' });
+
+      let supplierId = null;
+      if (supplier_id !== undefined && supplier_id !== null && String(supplier_id).trim() !== '') {
+        const sup = await db.get('SELECT id FROM suppliers WHERE id = $1 AND project_id = $2 AND is_archived = FALSE', [
+          Number(supplier_id),
+          pid,
+        ]);
+        if (!sup) return res.status(400).json({ error: 'Invalid supplier for this project.' });
+        supplierId = sup.id;
+      }
+
+      let floorId = null;
+      if (floor_id !== undefined && floor_id !== null && String(floor_id).trim() !== '') {
+        const fl = await getProjectFloorOrThrow(db, pid, floor_id);
+        floorId = fl.id;
+      }
+
+      const qty = Math.max(0.01, Number(quantity || 1));
+      const price = Math.max(0, Number(unit_price || 0));
+      const total = round2(qty * price);
+
+      const generatedNo =
+        String(po_number || '').trim() ||
+        `PO-${String(pid).padStart(2, '0')}-${Date.now().toString().slice(-5)}`;
+
+      const ins = await db.run(
+        `INSERT INTO purchase_orders
+           (project_id, supplier_id, floor_id, po_number, order_date, expected_date, material_name, quantity, unit, unit_price, total_amount, status, notes, created_by)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) RETURNING id`,
+        [
+          pid,
+          supplierId,
+          floorId,
+          generatedNo,
+          String(order_date).slice(0, 10),
+          String(expected_date || '').slice(0, 10),
+          cleanMaterial,
+          qty,
+          String(unit || 'Units').trim(),
+          price,
+          total,
+          status,
+          String(notes || '').trim(),
+          req.user?.id || null,
+        ]
+      );
+
+      const created = await db.get(
+        `SELECT po.*, s.name AS supplier_name, f.name_en AS floor_name_en
+         FROM purchase_orders po
+         LEFT JOIN suppliers s ON s.id = po.supplier_id
+         LEFT JOIN floors f ON f.id = po.floor_id
+         WHERE po.id = $1`,
+        [ins.lastInsertId]
+      );
+
+      await writeAuditLog(db, {
+        userId: req.user?.id,
+        projectId: pid,
+        entityType: 'purchase_order',
+        entityId: created.id,
+        action: 'CREATE',
+        summary: `Created PO ${created.po_number}: ${created.material_name} (₹${created.total_amount})`,
+        newData: created,
+      });
+
+      res.status(201).json({ purchase_order: created });
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message || 'Failed to create purchase order.' });
+    }
+  });
+
+  router.put('/purchase-orders/:poId', requireFinanceWritesOnly, async (req, res) => {
+    try {
+      const poId = Number(req.params.poId);
+      const pid = req.projectId;
+      const existing = await db.get(
+        'SELECT * FROM purchase_orders WHERE id = $1 AND project_id = $2 AND is_deleted = FALSE',
+        [poId, pid]
+      );
+      if (!existing) return res.status(404).json({ error: 'Purchase order not found in this project.' });
+
+      const nextStatus = req.body.status ?? existing.status;
+      if (!VALID_PO_STATUSES.includes(nextStatus)) return res.status(400).json({ error: 'Invalid PO status.' });
+
+      const qty = Math.max(0.01, Number(req.body.quantity ?? existing.quantity));
+      const price = Math.max(0, Number(req.body.unit_price ?? existing.unit_price));
+      const total = round2(qty * price);
+
+      await db.run(
+        `UPDATE purchase_orders
+         SET material_name = $1, quantity = $2, unit = $3, unit_price = $4, total_amount = $5,
+             expected_date = $6, status = $7, notes = $8, updated_at = NOW()
+         WHERE id = $9 AND project_id = $10`,
+        [
+          String(req.body.material_name ?? existing.material_name).trim(),
+          qty,
+          String(req.body.unit ?? existing.unit).trim(),
+          price,
+          total,
+          String(req.body.expected_date ?? existing.expected_date).slice(0, 10),
+          nextStatus,
+          String(req.body.notes ?? existing.notes).trim(),
+          poId,
+          pid,
+        ]
+      );
+
+      const updated = await db.get(
+        `SELECT po.*, s.name AS supplier_name, f.name_en AS floor_name_en
+         FROM purchase_orders po
+         LEFT JOIN suppliers s ON s.id = po.supplier_id
+         LEFT JOIN floors f ON f.id = po.floor_id
+         WHERE po.id = $1`,
+        [poId]
+      );
+
+      await writeAuditLog(db, {
+        userId: req.user?.id,
+        projectId: pid,
+        entityType: 'purchase_order',
+        entityId: poId,
+        action: 'UPDATE',
+        summary: `Updated PO ${updated.po_number} -> ${updated.status}`,
+        oldData: existing,
+        newData: updated,
+      });
+
+      res.json({ purchase_order: updated });
+    } catch (err) {
+      res.status(err.status || 400).json({ error: err.message || 'Failed to update purchase order.' });
+    }
+  });
+
+  router.delete('/purchase-orders/:poId', requireFinanceWritesOnly, async (req, res) => {
+    try {
+      const poId = Number(req.params.poId);
+      const pid = req.projectId;
+      const existing = await db.get(
+        'SELECT * FROM purchase_orders WHERE id = $1 AND project_id = $2 AND is_deleted = FALSE',
+        [poId, pid]
+      );
+      if (!existing) return res.status(404).json({ error: 'Purchase order not found in this project.' });
+      await db.run('UPDATE purchase_orders SET is_deleted = TRUE, updated_at = NOW() WHERE id = $1 AND project_id = $2', [
+        poId,
+        pid,
+      ]);
+      await writeAuditLog(db, {
+        userId: req.user?.id,
+        projectId: pid,
+        entityType: 'purchase_order',
+        entityId: poId,
+        action: 'DELETE',
+        summary: `Removed PO ${existing.po_number}`,
+        oldData: existing,
+      });
+      res.json({ deleted: true, id: poId });
+    } catch (err) {
+      res.status(err.status || 500).json({ error: err.message || 'Failed to delete purchase order.' });
+    }
+  });
 
   router.get('/', async (req, res) => {
     const pid = req.projectId;

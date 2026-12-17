@@ -14,6 +14,8 @@ import {
   MapPin,
   Calendar,
   Building2,
+  Plus,
+  Upload,
 } from 'lucide-react';
 import { api, downloadProtectedFile, fetchProtectedBlob } from '../../services/api';
 import { formatINR, formatDateDisplay, todayISO, currentMonthISO } from '../../utils/format';
@@ -30,10 +32,13 @@ export default function OwnerPortal({
   onNavigate,
   dashboard,
   analytics,
+  categories = [],
+  floors = [],
   user,
   lang,
   onUserUpdated,
   onNotificationsChanged,
+  onRefreshCore,
 }) {
   const L = useLabel(lang);
   const [updates, setUpdates] = useState([]);
@@ -59,6 +64,31 @@ export default function OwnerPortal({
 
   const [reportMonth, setReportMonth] = useState(currentMonthISO());
   const [reportDate, setReportDate] = useState(todayISO());
+
+  const [ownerExpOpen, setOwnerExpOpen] = useState(false);
+  const [ownerExpForm, setOwnerExpForm] = useState({
+    expense_date: todayISO(),
+    floor_id: floors?.[0]?.id || '',
+    category_id: categories?.[0]?.id || '',
+    item_name: '',
+    supplier_name: '',
+    quantity: 1,
+    unit: 'Units',
+    unit_price: '',
+    payment_method: 'UPI',
+    paid_amount: '',
+    notes: '',
+  });
+  const [ownerBillOpen, setOwnerBillOpen] = useState(false);
+  const [ownerBillFile, setOwnerBillFile] = useState(null);
+  const [ownerBillNotes, setOwnerBillNotes] = useState('');
+  const [ownerActionErr, setOwnerActionErr] = useState('');
+  const [ownerActionSaving, setOwnerActionSaving] = useState(false);
+
+  const activePid = Number(dashboard?.project?.id || 0);
+  const activeAssign = (user?.project_assignments || []).find((a) => Number(a.project_id) === activePid);
+  const canOwnerAddExpense = Boolean(activeAssign?.can_add_expense || user?.permissions?.can_add_expense);
+  const canOwnerUploadBill = Boolean(activeAssign?.can_upload_bill || user?.permissions?.can_upload_bill);
 
   const loadOwnerExtras = useCallback(async () => {
     setLoadingExtras(true);
@@ -536,8 +566,186 @@ export default function OwnerPortal({
         <PageHeader
           eyebrow={L('Financial Transparency', 'நிதி வெளிப்படைத்தன்மை')}
           title={L('Bills, Expenses & Payment History', 'ரசீதுகள் & கட்டண வரலாறு')}
-          subtitle="Verified read-only record of expenses, paid receipts, pending balances, and uploaded bills"
+          subtitle="Verified record of expenses, paid receipts, pending balances, and uploaded bills"
+          actions={
+            (canOwnerAddExpense || canOwnerUploadBill) && (
+              <div className="flex flex-wrap gap-2">
+                {canOwnerUploadBill && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => {
+                      setOwnerActionErr('');
+                      setOwnerBillFile(null);
+                      setOwnerBillNotes('');
+                      setOwnerBillOpen(true);
+                    }}
+                  >
+                    <Upload className="h-3.5 w-3.5" /> Upload Bill
+                  </Button>
+                )}
+                {canOwnerAddExpense && (
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => {
+                      setOwnerActionErr('');
+                      setOwnerExpForm({
+                        expense_date: todayISO(),
+                        floor_id: floors?.[0]?.id || '',
+                        category_id: categories?.[0]?.id || '',
+                        item_name: '',
+                        supplier_name: '',
+                        quantity: 1,
+                        unit: 'Units',
+                        unit_price: '',
+                        payment_method: 'UPI',
+                        paid_amount: '',
+                        notes: '',
+                      });
+                      setOwnerExpOpen(true);
+                    }}
+                  >
+                    <Plus className="h-3.5 w-3.5" /> Add Permitted Expense
+                  </Button>
+                )}
+              </div>
+            )
+          }
         />
+
+        {ownerExpOpen && (
+          <Modal
+            open={ownerExpOpen}
+            onClose={() => setOwnerExpOpen(false)}
+            title="Add Permitted Expense"
+            maxWidth="max-w-lg"
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => setOwnerExpOpen(false)}>Cancel</Button>
+                <Button type="submit" form="owner-exp-form" disabled={ownerActionSaving}>
+                  {ownerActionSaving ? 'Saving...' : 'Save Expense'}
+                </Button>
+              </>
+            }
+          >
+            {ownerActionErr && <p className="mb-3 text-xs text-red-600">{ownerActionErr}</p>}
+            <form
+              id="owner-exp-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (ownerActionSaving) return;
+                setOwnerActionSaving(true);
+                setOwnerActionErr('');
+                try {
+                  const qty = Number(ownerExpForm.quantity || 1);
+                  const up = Number(ownerExpForm.unit_price || 0);
+                  await api.createExpense({
+                    ...ownerExpForm,
+                    floor_id: Number(ownerExpForm.floor_id || floors?.[0]?.id),
+                    category_id: Number(ownerExpForm.category_id || categories?.[0]?.id),
+                    quantity: qty,
+                    unit_price: up,
+                    paid_amount:
+                      ownerExpForm.paid_amount === '' ? qty * up : Number(ownerExpForm.paid_amount),
+                  });
+                  setOwnerExpOpen(false);
+                  await loadOwnerExtras();
+                  await onRefreshCore?.();
+                } catch (err) {
+                  setOwnerActionErr(err.message);
+                } finally {
+                  setOwnerActionSaving(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Date" required>
+                  <input type="date" required value={ownerExpForm.expense_date} onChange={(e) => setOwnerExpForm({ ...ownerExpForm, expense_date: e.target.value })} className="apple-input" />
+                </FormField>
+                <FormField label="Floor" required>
+                  <select value={ownerExpForm.floor_id} onChange={(e) => setOwnerExpForm({ ...ownerExpForm, floor_id: e.target.value })} className="apple-input">
+                    {floors.map((f) => <option key={f.id} value={f.id}>{f.name_en}</option>)}
+                  </select>
+                </FormField>
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <FormField label="Category" required>
+                  <select value={ownerExpForm.category_id} onChange={(e) => setOwnerExpForm({ ...ownerExpForm, category_id: e.target.value })} className="apple-input">
+                    {categories.map((c) => <option key={c.id} value={c.id}>{c.name_en}</option>)}
+                  </select>
+                </FormField>
+                <FormField label="Item Name" required>
+                  <input type="text" required value={ownerExpForm.item_name} onChange={(e) => setOwnerExpForm({ ...ownerExpForm, item_name: e.target.value })} className="apple-input" />
+                </FormField>
+              </div>
+              <div className="grid grid-cols-3 gap-3">
+                <FormField label="Qty" required>
+                  <input type="number" min="0.01" step="any" required value={ownerExpForm.quantity} onChange={(e) => setOwnerExpForm({ ...ownerExpForm, quantity: e.target.value })} className="apple-input" />
+                </FormField>
+                <FormField label="Unit Price (₹)" required>
+                  <input type="number" min="0" step="any" required value={ownerExpForm.unit_price} onChange={(e) => setOwnerExpForm({ ...ownerExpForm, unit_price: e.target.value })} className="apple-input" />
+                </FormField>
+                <FormField label="Paid (₹)">
+                  <input type="number" min="0" step="any" placeholder="Auto full" value={ownerExpForm.paid_amount} onChange={(e) => setOwnerExpForm({ ...ownerExpForm, paid_amount: e.target.value })} className="apple-input" />
+                </FormField>
+              </div>
+              <FormField label="Supplier / Notes">
+                <input type="text" placeholder="Supplier name or remarks" value={ownerExpForm.supplier_name} onChange={(e) => setOwnerExpForm({ ...ownerExpForm, supplier_name: e.target.value })} className="apple-input" />
+              </FormField>
+            </form>
+          </Modal>
+        )}
+
+        {ownerBillOpen && (
+          <Modal
+            open={ownerBillOpen}
+            onClose={() => setOwnerBillOpen(false)}
+            title="Upload Bill / Receipt"
+            maxWidth="max-w-md"
+            footer={
+              <>
+                <Button variant="secondary" onClick={() => setOwnerBillOpen(false)}>Cancel</Button>
+                <Button type="submit" form="owner-bill-form" disabled={ownerActionSaving}>
+                  {ownerActionSaving ? 'Uploading...' : 'Upload'}
+                </Button>
+              </>
+            }
+          >
+            {ownerActionErr && <p className="mb-3 text-xs text-red-600">{ownerActionErr}</p>}
+            <form
+              id="owner-bill-form"
+              onSubmit={async (e) => {
+                e.preventDefault();
+                if (!ownerBillFile || ownerActionSaving) return;
+                setOwnerActionSaving(true);
+                setOwnerActionErr('');
+                try {
+                  const fd = new FormData();
+                  fd.append('file', ownerBillFile);
+                  fd.append('bill_type', ownerBillFile.type === 'application/pdf' ? 'pdf_invoice' : 'bill_photo');
+                  fd.append('notes', ownerBillNotes);
+                  await api.uploadBill(fd);
+                  setOwnerBillOpen(false);
+                  await loadOwnerExtras();
+                } catch (err) {
+                  setOwnerActionErr(err.message);
+                } finally {
+                  setOwnerActionSaving(false);
+                }
+              }}
+              className="space-y-3"
+            >
+              <FormField label="Bill File (JPG, PNG, PDF)" required>
+                <input type="file" accept="image/*,application/pdf" required onChange={(e) => setOwnerBillFile(e.target.files?.[0] || null)} className="apple-input text-xs" />
+              </FormField>
+              <FormField label="Notes">
+                <input type="text" value={ownerBillNotes} onChange={(e) => setOwnerBillNotes(e.target.value)} className="apple-input" />
+              </FormField>
+            </form>
+          </Modal>
+        )}
 
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
           <StatTile label="Total Spent" value={formatINR(kpis.total_amount_spent)} tone="blue" />

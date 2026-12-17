@@ -50,6 +50,14 @@ export function extractTokenFromRequest(req) {
   return null;
 }
 
+function safeParseJson(raw, fallback = {}) {
+  try {
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 export function requireAuth(db) {
   return async (req, res, next) => {
     try {
@@ -59,13 +67,17 @@ export function requireAuth(db) {
       }
       const payload = verifyAuthToken(token);
       const user = await db.get(
-        `SELECT id, full_name, email, phone, role, preferred_lang, is_active FROM users WHERE id = $1`,
+        `SELECT id, full_name, email, phone, role, preferred_lang, is_active, permissions_json FROM users WHERE id = $1`,
         [Number(payload.sub)]
       );
       if (!user || !user.is_active) {
         return res.status(401).json({ error: 'Invalid or deactivated user session.' });
       }
-      req.user = { ...user, role: normalizeRole(user.role) };
+      req.user = {
+        ...user,
+        role: normalizeRole(user.role),
+        permissions: safeParseJson(user.permissions_json, {}),
+      };
       next();
     } catch (_err) {
       return res.status(401).json({ error: 'Session expired or invalid token. Please log in again.' });
@@ -129,5 +141,48 @@ export function requireEngineeringWritesOnly(req, res, next) {
   }
   return res.status(403).json({
     error: 'Site Engineering permission required: only Site Engineer, Project Admin, or Super Admin can modify site engineering records.',
+  });
+}
+
+export function requireExpenseWriteOrPermittedOwner(req, res, next) {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  const role = normalizeRole(req.user?.role);
+  if (role === 'SUPER_ADMIN' || role === 'PROJECT_ADMIN' || role === 'ACCOUNTANT') {
+    return next();
+  }
+  if (
+    role === 'HOUSE_OWNER' &&
+    req.method === 'POST' &&
+    Boolean(req.projectPermissions?.can_add_expense || req.user?.permissions?.can_add_expense)
+  ) {
+    return next();
+  }
+  return res.status(403).json({
+    error:
+      role === 'HOUSE_OWNER'
+        ? 'Permission required: your House Owner account does not have permission to add expenses on this project.'
+        : 'Finance permission required: only Accountant, Project Admin, or Super Admin can modify financial records.',
+  });
+}
+
+export function requireBillWriteOrPermittedOwner(req, res, next) {
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') {
+    return next();
+  }
+  const role = normalizeRole(req.user?.role);
+  if (role === 'SUPER_ADMIN' || role === 'PROJECT_ADMIN' || role === 'ENGINEER' || role === 'ACCOUNTANT') {
+    return next();
+  }
+  if (
+    role === 'HOUSE_OWNER' &&
+    req.method === 'POST' &&
+    Boolean(req.projectPermissions?.can_upload_bill || req.user?.permissions?.can_upload_bill)
+  ) {
+    return next();
+  }
+  return res.status(403).json({
+    error: 'Read-only House Owner access: bill upload permission is required from Administrator.',
   });
 }

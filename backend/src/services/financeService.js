@@ -173,6 +173,7 @@ export async function getDashboardSummary(db, targetMonth = null, projectId = 1)
   const excludeLand = Boolean(settings.exclude_land_cost);
 
   const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
   const currentMonth =
     targetMonth || `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 
@@ -210,6 +211,8 @@ export async function getDashboardSummary(db, targetMonth = null, projectId = 1)
   let other_expenses = 0;
   let monthly_expenses = 0;
   let monthly_paid = 0;
+  let today_expenses = 0;
+  let today_paid = 0;
 
   const floorStats = new Map(
     floors.map((f) => [
@@ -283,6 +286,10 @@ export async function getDashboardSummary(db, targetMonth = null, projectId = 1)
       monthly_expenses = round2(monthly_expenses + total);
       monthly_paid = round2(monthly_paid + paid);
     }
+    if (e.expense_date === todayStr) {
+      today_expenses = round2(today_expenses + total);
+      today_paid = round2(today_paid + paid);
+    }
   }
 
   const { workers, floorDist } = await getLabourAccounting(db, pid, commonFloor?.id || null);
@@ -322,6 +329,17 @@ export async function getDashboardSummary(db, targetMonth = null, projectId = 1)
   monthly_expenses = round2(monthly_expenses + monthly_labour);
   monthly_paid = round2(monthly_paid + Number(monthTx?.total || 0));
 
+  const todayAtt = await db.get(
+    `SELECT COALESCE(SUM(earned_amount), 0) AS total FROM labour_attendance WHERE project_id = $1 AND is_deleted = FALSE AND work_date = $2`,
+    [pid, todayStr]
+  );
+  const todayTx = await db.get(
+    `SELECT COALESCE(SUM(amount), 0) AS total FROM labour_transactions WHERE project_id = $1 AND is_deleted = FALSE AND transaction_date = $2`,
+    [pid, todayStr]
+  );
+  today_expenses = round2(today_expenses + Math.max(Number(todayAtt?.total || 0), Number(todayTx?.total || 0)));
+  today_paid = round2(today_paid + Number(todayTx?.total || 0));
+
   const total_budget = round2(settings.total_budget);
   const total_amount_spent = round2(expenses_incurred + labour_module_committed);
   const total_paid = round2(expenses_paid + labour_module_paid);
@@ -355,6 +373,54 @@ export async function getDashboardSummary(db, targetMonth = null, projectId = 1)
   );
   const billCount = Number(billCountRow?.cnt || 0);
 
+  const pendingExpenseDues = expenseRows
+    .filter((e) => Number(e.pending_amount) > 0)
+    .sort((a, b) => String(a.expense_date).localeCompare(String(b.expense_date)))
+    .slice(0, 8)
+    .map((e) => ({
+      kind: 'expense',
+      id: e.id,
+      title: e.supplier_name ? `${e.supplier_name} — ${e.item_name}` : e.item_name,
+      due_date: e.expense_date,
+      amount: round2(e.pending_amount),
+      is_overdue: e.expense_date < todayStr,
+    }));
+
+  const pendingWorkerDues = workers
+    .filter((w) => w.pending_balance > 0)
+    .slice(0, 6)
+    .map((w) => ({
+      kind: 'worker',
+      id: w.id,
+      title: `${w.name} (${w.work_type})`,
+      due_date: todayStr,
+      amount: round2(w.pending_balance),
+      is_overdue: true,
+    }));
+
+  let customReminders = [];
+  try {
+    const rRows = await db.all(
+      `SELECT id, title, reminder_type, reminder_date, amount
+       FROM project_reminders
+       WHERE project_id = $1 AND is_deleted = FALSE AND status = 'Pending'
+       ORDER BY reminder_date ASC LIMIT 6`,
+      [pid]
+    );
+    customReminders = rRows.map((r) => ({
+      kind: 'reminder',
+      id: r.id,
+      title: `${r.title} (${r.reminder_type})`,
+      due_date: r.reminder_date,
+      amount: round2(r.amount || 0),
+      is_overdue: r.reminder_date < todayStr,
+    }));
+  } catch {
+    customReminders = [];
+  }
+
+  const upcoming_payments = [...pendingExpenseDues, ...pendingWorkerDues, ...customReminders].slice(0, 12);
+
   return {
     project: settings,
     floors,
@@ -381,11 +447,14 @@ export async function getDashboardSummary(db, targetMonth = null, projectId = 1)
       excluded_land_pending,
       monthly_expenses,
       monthly_paid,
+      today_expenses,
+      today_paid,
       construction_progress_pct: weightedProgress,
       expense_count: expenseRows.length,
       worker_count: workers.length,
       bill_count: billCount,
     },
+    upcoming_payments,
     labour_breakdown: {
       labour_category_expenses,
       labour_category_paid,
@@ -549,10 +618,100 @@ export async function getAnalyticsData(db, projectId = 1) {
       };
     });
 
+  // Daily (last 14 dates with activity or recent days), Weekly, and Yearly series
+  const [dailyExpRows, dailyAttRows, dailyTxRows] = await Promise.all([
+    db.all(
+      `SELECT e.expense_date AS dt,
+              COALESCE(SUM(CASE WHEN c.group_type = 'material' THEN e.total_amount ELSE 0 END), 0) AS material_amount,
+              COALESCE(SUM(CASE WHEN c.group_type = 'labour' THEN e.total_amount ELSE 0 END), 0) AS labour_cat_amount,
+              COALESCE(SUM(e.total_amount), 0) AS expense_total,
+              COALESCE(SUM(e.paid_amount), 0) AS expense_paid
+       FROM expenses e
+       JOIN expense_categories c ON c.id = e.category_id
+       WHERE e.project_id = $1 AND e.is_deleted = FALSE AND ($2 = 0 OR c.is_land_cost = FALSE)
+       GROUP BY e.expense_date
+       ORDER BY e.expense_date ASC`,
+      [pid, excludeLand ? 1 : 0]
+    ),
+    db.all(
+      `SELECT work_date AS dt, COALESCE(SUM(earned_amount), 0) AS labour_earned
+       FROM labour_attendance WHERE project_id = $1 AND is_deleted = FALSE GROUP BY work_date`,
+      [pid]
+    ),
+    db.all(
+      `SELECT transaction_date AS dt, COALESCE(SUM(amount), 0) AS labour_paid
+       FROM labour_transactions WHERE project_id = $1 AND is_deleted = FALSE GROUP BY transaction_date`,
+      [pid]
+    ),
+  ]);
+
+  const dateSet = new Set([
+    ...dailyExpRows.map((r) => r.dt),
+    ...dailyAttRows.map((r) => r.dt),
+    ...dailyTxRows.map((r) => r.dt),
+  ]);
+  const dExpMap = new Map(dailyExpRows.map((r) => [r.dt, r]));
+  const dAttMap = new Map(dailyAttRows.map((r) => [r.dt, r]));
+  const dTxMap = new Map(dailyTxRows.map((r) => [r.dt, r]));
+
+  const allDaily = Array.from(dateSet)
+    .filter(Boolean)
+    .sort()
+    .map((dt) => {
+      const exp = dExpMap.get(dt) || { material_amount: 0, labour_cat_amount: 0, expense_total: 0, expense_paid: 0 };
+      const att = dAttMap.get(dt) || { labour_earned: 0 };
+      const tx = dTxMap.get(dt) || { labour_paid: 0 };
+      const labMod = round2(Math.max(Number(att.labour_earned), Number(tx.labour_paid)));
+      return {
+        period: dt,
+        material_amount: round2(exp.material_amount),
+        labour_amount: round2(Number(exp.labour_cat_amount) + labMod),
+        total_spent: round2(Number(exp.expense_total) + labMod),
+        total_paid: round2(Number(exp.expense_paid) + Number(tx.labour_paid)),
+      };
+    });
+
+  const daily_series = allDaily.slice(-14);
+
+  const getWeekKey = (dateStr) => {
+    const d = new Date(`${dateStr}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return String(dateStr).slice(0, 7);
+    const dayNum = d.getUTCDay() || 7;
+    d.setUTCDate(d.getUTCDate() + 4 - dayNum);
+    const yearStart = new Date(Date.UTC(d.getUTCFullYear(), 0, 1));
+    const wk = Math.ceil(((d - yearStart) / 86400000 + 1) / 7);
+    return `${d.getUTCFullYear()}-W${String(wk).padStart(2, '0')}`;
+  };
+
+  const weeklyMap = new Map();
+  const yearlyMap = new Map();
+  for (const d of allDaily) {
+    const wk = getWeekKey(d.period);
+    if (!weeklyMap.has(wk)) weeklyMap.set(wk, { period: wk, material_amount: 0, labour_amount: 0, total_spent: 0, total_paid: 0 });
+    const w = weeklyMap.get(wk);
+    w.material_amount = round2(w.material_amount + d.material_amount);
+    w.labour_amount = round2(w.labour_amount + d.labour_amount);
+    w.total_spent = round2(w.total_spent + d.total_spent);
+    w.total_paid = round2(w.total_paid + d.total_paid);
+
+    const yr = String(d.period).slice(0, 4);
+    if (!yearlyMap.has(yr)) yearlyMap.set(yr, { period: yr, material_amount: 0, labour_amount: 0, total_spent: 0, total_paid: 0 });
+    const y = yearlyMap.get(yr);
+    y.material_amount = round2(y.material_amount + d.material_amount);
+    y.labour_amount = round2(y.labour_amount + d.labour_amount);
+    y.total_spent = round2(y.total_spent + d.total_spent);
+    y.total_paid = round2(y.total_paid + d.total_paid);
+  }
+  const weekly_series = Array.from(weeklyMap.values()).sort((a, b) => a.period.localeCompare(b.period)).slice(-12);
+  const yearly_series = Array.from(yearlyMap.values()).sort((a, b) => a.period.localeCompare(b.period));
+
   return {
     summary,
     category_breakdown,
+    daily_series,
+    weekly_series,
     monthly_series,
+    yearly_series,
     floor_breakdown: summary.floor_breakdown,
     material_vs_labour: {
       material: summary.kpis.total_material_expenses,

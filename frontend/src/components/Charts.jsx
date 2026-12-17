@@ -71,6 +71,57 @@ export function MonthlyBarChart({ data = [], emptyText = 'No monthly expense dat
   );
 }
 
+export function PeriodExpenseChart({
+  daily = [],
+  weekly = [],
+  monthly = [],
+  yearly = [],
+  emptyText = 'No expense data recorded yet.',
+}) {
+  const [granularity, setGranularity] = useState('monthly');
+
+  const rawData =
+    granularity === 'daily'
+      ? daily
+      : granularity === 'weekly'
+        ? weekly
+        : granularity === 'yearly'
+          ? yearly
+          : monthly;
+
+  const normalized = (rawData || []).map((d) => ({
+    ...d,
+    month: d.period || d.month,
+  }));
+
+  return (
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-1.5">
+        {[
+          { id: 'daily', label: 'Daily' },
+          { id: 'weekly', label: 'Weekly' },
+          { id: 'monthly', label: 'Monthly' },
+          { id: 'yearly', label: 'Yearly' },
+        ].map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => setGranularity(opt.id)}
+            className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+              granularity === opt.id
+                ? 'bg-[#0B162C] text-[#F3D88B]'
+                : 'bg-[#F5F5F7] text-[#6E6E73] hover:text-[#0B162C]'
+            }`}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+      <MonthlyBarChart data={normalized} emptyText={emptyText} />
+    </div>
+  );
+}
+
 export function FloorSpendingChart({ floors = [], lang = 'en' }) {
   if (!floors.length) {
     return (

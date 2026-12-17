@@ -163,8 +163,29 @@ export function createAuthRouter(db) {
     res.json({ logged_out: true });
   });
 
-  router.get('/me', requireAuth(db), (req, res) => {
-    res.json({ user: req.user });
+  router.get('/me', requireAuth(db), async (req, res) => {
+    try {
+      const assignments = await db.all(
+        `SELECT pa.project_id, pa.assignment_role, pa.can_add_expense, pa.can_upload_bill,
+                p.project_name, p.project_code
+         FROM project_assignments pa
+         JOIN projects p ON p.id = pa.project_id AND p.is_deleted = FALSE
+         WHERE pa.user_id = $1`,
+        [req.user.id]
+      );
+      res.json({
+        user: {
+          ...req.user,
+          project_assignments: assignments.map((a) => ({
+            ...a,
+            can_add_expense: Boolean(a.can_add_expense),
+            can_upload_bill: Boolean(a.can_upload_bill),
+          })),
+        },
+      });
+    } catch {
+      res.json({ user: req.user });
+    }
   });
 
   router.put('/profile', requireAuth(db), async (req, res) => {

@@ -1,5 +1,5 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Upload, FileText, Image, Trash2, Link2, AlertCircle, Cloud, CheckCircle2, AlertTriangle } from 'lucide-react';
+import { Upload, FileText, Image, Trash2, Link2, AlertCircle, Cloud, CheckCircle2, AlertTriangle, ScanSearch } from 'lucide-react';
 import { api, fetchProtectedBlob } from '../services/api';
 import { formatINR, formatDateDisplay } from '../utils/format';
 import { useLabel } from '../i18n/translations';
@@ -19,8 +19,11 @@ export default function Bills({ lang, onDataChanged }) {
   const [billType, setBillType] = useState('bill_photo');
   const [expenseId, setExpenseId] = useState('');
   const [billNumber, setBillNumber] = useState('');
+  const [billDate, setBillDate] = useState('');
   const [notes, setNotes] = useState('');
   const [errMsg, setErrMsg] = useState('');
+  const [ocrInfo, setOcrInfo] = useState('');
+  const [scanning, setScanning] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [previewBill, setPreviewBill] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -66,18 +69,47 @@ export default function Bills({ lang, onDataChanged }) {
       fd.append('bill_type', billType);
       if (expenseId) fd.append('expense_id', expenseId);
       fd.append('bill_number', billNumber);
+      if (billDate) fd.append('bill_date', billDate);
       fd.append('notes', notes);
       await api.uploadBill(fd);
       setUploadOpen(false);
       setFile(null);
       setNotes('');
       setBillNumber('');
+      setBillDate('');
+      setOcrInfo('');
       await loadData();
       await onDataChanged?.();
     } catch (err) {
       setErrMsg(err.message);
     } finally {
       setUploading(false);
+    }
+  };
+
+  const handleScanOcr = async () => {
+    if (!file || scanning) return;
+    setScanning(true);
+    setErrMsg('');
+    setOcrInfo('');
+    try {
+      const fd = new FormData();
+      fd.append('file', file);
+      const res = await api.scanBillOcr(fd);
+      const ocr = res.ocr || {};
+      if (ocr.bill_number) setBillNumber(ocr.bill_number);
+      if (ocr.bill_date) setBillDate(ocr.bill_date);
+      const noteParts = [
+        ocr.supplier_name ? `Shop: ${ocr.supplier_name}` : '',
+        ocr.total_amount ? `Amount: Rs.${ocr.total_amount}` : '',
+        ocr.item_summary || '',
+      ].filter(Boolean);
+      if (noteParts.length && !notes.trim()) setNotes(noteParts.join(' | '));
+      setOcrInfo(ocr.note || 'Scan finished. Review fields manually before saving.');
+    } catch (err) {
+      setErrMsg(err.message);
+    } finally {
+      setScanning(false);
     }
   };
 
@@ -263,10 +295,45 @@ export default function Bills({ lang, onDataChanged }) {
                 type="file"
                 accept="image/*,application/pdf"
                 required
-                onChange={(e) => setFile(e.target.files?.[0] || null)}
+                onChange={(e) => {
+                  setFile(e.target.files?.[0] || null);
+                  setOcrInfo('');
+                }}
                 className="apple-input text-xs"
               />
+              {file && (
+                <div className="mt-2 flex items-center justify-between gap-2">
+                  <Button type="button" size="sm" variant="gold" disabled={scanning} onClick={handleScanOcr}>
+                    <ScanSearch className="h-3.5 w-3.5" />
+                    {scanning ? 'Scanning Bill...' : 'Auto-Extract Bill Fields (OCR)'}
+                  </Button>
+                </div>
+              )}
+              {ocrInfo && (
+                <p className="mt-1.5 rounded-lg bg-blue-50 border border-blue-200 px-2.5 py-1.5 text-[11px] text-[#0B162C]">
+                  {ocrInfo}
+                </p>
+              )}
             </FormField>
+            <div className="grid grid-cols-2 gap-3">
+              <FormField label="Bill / Invoice #">
+                <input
+                  type="text"
+                  value={billNumber}
+                  onChange={(e) => setBillNumber(e.target.value)}
+                  className="apple-input text-xs"
+                  placeholder="Optional"
+                />
+              </FormField>
+              <FormField label="Bill Date">
+                <input
+                  type="date"
+                  value={billDate}
+                  onChange={(e) => setBillDate(e.target.value)}
+                  className="apple-input text-xs"
+                />
+              </FormField>
+            </div>
             <FormField label="Document Type">
               <select value={billType} onChange={(e) => setBillType(e.target.value)} className="apple-input">
                 <option value="bill_photo">Bill Photo</option>

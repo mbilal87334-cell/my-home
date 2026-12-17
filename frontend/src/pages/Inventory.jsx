@@ -6,7 +6,20 @@ import { useLabel } from '../i18n/translations';
 import ConfirmModal from '../components/ConfirmModal';
 import { Button, EmptyState, FormField, Modal, PageHeader, SectionCard, StatTile } from '../components/ui';
 
-export default function Inventory({ categories, floors = [], lang }) {
+const MATERIAL_PRESETS = [
+  { label: 'Cement', name: 'OPC / PPC Cement', unit: 'Bags', slug: 'cement' },
+  { label: 'Steel', name: 'TMT Steel Bars', unit: 'Kg', slug: 'steel' },
+  { label: 'Bricks', name: 'Red Chamber Bricks', unit: 'Nos', slug: 'bricks' },
+  { label: 'Sand', name: 'M-Sand / River Sand', unit: 'Units', slug: 'sand' },
+  { label: 'Gravel', name: '20mm Blue Metal Gravel', unit: 'Units', slug: 'jelly' },
+  { label: 'Electrical', name: 'Electrical Wires & Conduits', unit: 'Rolls', slug: 'electrical' },
+  { label: 'Plumbing', name: 'CPVC / PVC Pipes & Fittings', unit: 'Nos', slug: 'plumbing' },
+  { label: 'Paint', name: 'Primer & Emulsion Paint', unit: 'Litres', slug: 'painting' },
+  { label: 'Tiles', name: 'Vitrified Floor Tiles', unit: 'Sq.Ft', slug: 'flooring' },
+  { label: 'Other', name: 'Waterproofing / General Material', unit: 'Units', slug: 'other' },
+];
+
+export default function Inventory({ categories, floors = [], lang, quickSignal, onClearQuickSignal }) {
   const L = useLabel(lang);
   const [materials, setMaterials] = useState([]);
   const [movements, setMovements] = useState([]);
@@ -49,6 +62,14 @@ export default function Inventory({ categories, floors = [], lang }) {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (quickSignal === 'add-material') {
+      setErrMsg('');
+      setAddOpen(true);
+      onClearQuickSignal?.();
+    }
+  }, [quickSignal, onClearQuickSignal]);
 
   const handleCreateMaterial = async (e) => {
     e.preventDefault();
@@ -236,6 +257,34 @@ export default function Inventory({ categories, floors = [], lang }) {
       >
         <div className="space-y-3">
           {errMsg && <p className="text-xs text-red-600">{errMsg}</p>}
+          <div>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-[#6E6E73] mb-1.5">Quick Standard Presets</p>
+            <div className="flex flex-wrap gap-1.5">
+              {MATERIAL_PRESETS.map((p) => {
+                const matchedCat =
+                  categories.find((c) => c.slug === p.slug) ||
+                  categories.find((c) => c.group_type === 'material') ||
+                  categories[0];
+                return (
+                  <button
+                    key={p.label}
+                    type="button"
+                    onClick={() =>
+                      setMatForm({
+                        ...matForm,
+                        material_name: p.name,
+                        unit: p.unit,
+                        category_id: matchedCat?.id || matForm.category_id,
+                      })
+                    }
+                    className="rounded-lg bg-[#F5F5F7] hover:bg-[#0B162C] hover:text-[#F3D88B] px-2.5 py-1 text-[11px] font-medium transition"
+                  >
+                    {p.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
           <form id="add-material-form" onSubmit={handleCreateMaterial} className="space-y-3.5">
             <FormField label="Material Name" required>
               <input

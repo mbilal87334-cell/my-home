@@ -77,6 +77,18 @@ export function resolveProjectContext(db) {
 
       req.projectId = Number(project.id);
       req.project = project;
+      if (role !== 'HOUSE_OWNER') {
+        req.projectPermissions = { can_add_expense: true, can_upload_bill: true };
+      } else {
+        const permRow = await db.get(
+          `SELECT can_add_expense, can_upload_bill FROM project_assignments WHERE project_id = $1 AND user_id = $2`,
+          [Number(project.id), Number(req.user.id)]
+        );
+        req.projectPermissions = {
+          can_add_expense: Boolean(permRow?.can_add_expense || req.user?.permissions?.can_add_expense),
+          can_upload_bill: Boolean(permRow?.can_upload_bill || req.user?.permissions?.can_upload_bill),
+        };
+      }
       next();
     } catch (err) {
       res.status(500).json({ error: err.message || 'Failed to resolve project context.' });

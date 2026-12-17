@@ -31,41 +31,8 @@ export async function buildReportData(
       floorCond = ' AND e.floor_id = $2';
       params.push(floorFilter);
     }
-    if (type === 'operations') {
-    const [daily_reports, tasks, inspections] = await Promise.all([
-      db.all(
-        `SELECT r.*, f.name_en AS floor_name_en FROM daily_site_reports r LEFT JOIN floors f ON f.id = r.floor_id WHERE r.project_id = $1 AND r.is_deleted = FALSE ORDER BY r.report_date DESC LIMIT 100`,
-        [pid]
-      ),
-      db.all(
-        `SELECT t.*, f.name_en AS floor_name_en FROM project_tasks t LEFT JOIN floors f ON f.id = t.floor_id WHERE t.project_id = $1 AND t.is_deleted = FALSE ORDER BY t.due_date ASC`,
-        [pid]
-      ),
-      db.all(
-        `SELECT q.*, f.name_en AS floor_name_en FROM quality_inspections q LEFT JOIN floors f ON f.id = q.floor_id WHERE q.project_id = $1 AND q.is_deleted = FALSE ORDER BY q.inspection_date DESC LIMIT 100`,
-        [pid]
-      ),
-    ]);
-    return {
-      report_type: 'operations',
-      title: 'Site Operations, Timeline & Safety Report',
-      title_ta: 'தினசரி தளம், கால அட்டவணை & பாதுகாப்பு அறிக்கை',
-      daily_reports,
-      tasks,
-      inspections,
-      stages: summary.stages,
-      summary_totals: {
-        daily_report_count: daily_reports.length,
-        task_count: tasks.length,
-        completed_tasks_count: tasks.filter((t) => t.status === 'Completed').length,
-        inspection_count: inspections.length,
-        passed_inspections_count: inspections.filter((i) => i.overall_status === 'Pass').length,
-      },
-      project: summary.project,
-    };
-  }
 
-  const expenses = await db.all(
+    const expenses = await db.all(
       `SELECT e.*, c.name_en AS category_name_en, c.name_ta AS category_name_ta,
               f.name_en AS floor_name_en, f.name_ta AS floor_name_ta
        FROM expenses e
@@ -273,6 +240,61 @@ export async function buildReportData(
         total_paid: round2(workers.reduce((s, w) => s + w.total_paid, 0)),
         pending_balance: round2(workers.reduce((s, w) => s + w.pending_balance, 0)),
         advance_credit: round2(workers.reduce((s, w) => s + w.advance_credit, 0)),
+      },
+      project: summary.project,
+    };
+  }
+
+  if (type === 'material') {
+    const rawMats = await db.all(
+      `SELECT m.*, c.name_en AS category_name_en
+       FROM materials m
+       LEFT JOIN expense_categories c ON c.id = m.category_id
+       WHERE m.project_id = $1 AND m.is_deleted = FALSE
+       ORDER BY m.material_name ASC`,
+      [pid]
+    );
+    const movements = await db.all(
+      `SELECT s.*, m.material_name, m.unit, f.name_en AS floor_name_en
+       FROM inventory_movements s
+       JOIN materials m ON m.id = s.material_id
+       LEFT JOIN floors f ON f.id = s.floor_id
+       WHERE s.project_id = $1 AND s.is_deleted = FALSE
+       ORDER BY s.movement_date DESC, s.id DESC`,
+      [pid]
+    );
+    const mvMap = new Map();
+    for (const mv of movements) {
+      if (!mvMap.has(mv.material_id)) mvMap.set(mv.material_id, []);
+      mvMap.get(mv.material_id).push(mv);
+    }
+    const materials = rawMats.map((m) => {
+      const mvs = mvMap.get(m.id) || [];
+      const purchased_qty = round2(mvs.filter((x) => x.movement_type === 'purchase').reduce((s, x) => s + Number(x.quantity), 0));
+      const used_qty = round2(mvs.filter((x) => x.movement_type === 'usage').reduce((s, x) => s + Number(x.quantity), 0));
+      const adj_qty = round2(mvs.filter((x) => x.movement_type === 'adjustment').reduce((s, x) => s + Number(x.quantity), 0));
+      const total_purchase_cost = round2(mvs.filter((x) => x.movement_type === 'purchase').reduce((s, x) => s + Number(x.total_cost), 0));
+      const remaining_stock = round2(purchased_qty - used_qty + adj_qty);
+      return {
+        ...m,
+        purchased_qty,
+        used_qty,
+        remaining_stock,
+        total_purchase_cost,
+        avg_unit_price: purchased_qty > 0 ? round2(total_purchase_cost / purchased_qty) : 0,
+      };
+    });
+
+    return {
+      report_type: 'material',
+      title: 'Material Purchase & Stock Usage Report',
+      title_ta: 'பொருட்கள் கொள்முதல் & இருப்பு பயன்பாட்டு அறிக்கை',
+      materials,
+      movements: movements.slice(0, 200),
+      summary_totals: {
+        material_count: materials.length,
+        total_purchase_cost: round2(materials.reduce((s, m) => s + m.total_purchase_cost, 0)),
+        low_stock_count: materials.filter((m) => Number(m.reorder_level) > 0 && m.remaining_stock <= Number(m.reorder_level)).length,
       },
       project: summary.project,
     };
@@ -549,6 +571,78 @@ export async function generateExcelReport(report) {
   }
 
   return wb.xlsx.writeBuffer();
+}
+
+function csvCell(val) {
+  const s = String(val ?? '').replace(/\r?\n/g, ' ');
+  return /[",]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+}
+
+export function generateCsvReport(report) {
+  const rows = [];
+  rows.push(['Project', report.project?.project_name || '', 'Report', report.title || report.report_type]);
+  rows.push([]);
+
+  if (Array.isArray(report.expenses) && report.expenses.length > 0) {
+    rows.push(['ID', 'Date', 'Floor', 'Category', 'Item Name', 'Supplier', 'Qty', 'Unit', 'Unit Price', 'Total', 'Paid', 'Pending', 'Status', 'Method', 'Bill No']);
+    for (const e of report.expenses) {
+      rows.push([
+        e.id,
+        e.expense_date,
+        e.floor_name_en || '',
+        e.category_name_en || '',
+        e.item_name || '',
+        e.supplier_name || '',
+        e.quantity,
+        e.unit || '',
+        e.unit_price,
+        e.total_amount,
+        e.paid_amount,
+        e.pending_amount,
+        e.payment_status,
+        e.payment_method,
+        e.bill_number || '',
+      ]);
+    }
+  } else if (Array.isArray(report.materials)) {
+    rows.push(['ID', 'Material', 'Category', 'Unit', 'Purchased Qty', 'Used Qty', 'Remaining Stock', 'Reorder Level', 'Avg Price', 'Total Cost']);
+    for (const m of report.materials) {
+      rows.push([
+        m.id,
+        m.material_name,
+        m.category_name_en || '',
+        m.unit,
+        m.purchased_qty,
+        m.used_qty,
+        m.remaining_stock,
+        m.reorder_level,
+        m.avg_unit_price,
+        m.total_purchase_cost,
+      ]);
+    }
+  } else if (Array.isArray(report.suppliers)) {
+    rows.push(['Supplier', 'Bills', 'Total Billed', 'Paid', 'Pending', 'First Date', 'Last Date']);
+    for (const s of report.suppliers) {
+      rows.push([s.supplier_name, s.bill_count, s.total_amount, s.paid_amount, s.pending_amount, s.first_date || '', s.last_date || '']);
+    }
+  } else if (Array.isArray(report.workers)) {
+    rows.push(['Worker', 'Work Type', 'Daily Wage', 'Days', 'Total Earned', 'Advances', 'Total Paid', 'Pending Balance']);
+    for (const w of report.workers) {
+      rows.push([w.name, w.work_type, w.daily_wage, w.total_days, w.total_earned, w.total_advances, w.total_paid, w.pending_balance]);
+    }
+  } else if (Array.isArray(report.floors)) {
+    rows.push(['Floor', 'Budget', 'Material Cost', 'Labour Cost', 'Work & Other', 'Total Expenses', 'Paid', 'Pending']);
+    for (const f of report.floors) {
+      rows.push([f.name_en, f.budget_allocation, f.material_cost, f.labour_cost, f.work_other_cost, f.total_expenses, f.paid_amount, f.pending_payments]);
+    }
+  } else if (Array.isArray(report.tasks)) {
+    rows.push(['Title', 'Floor', 'Priority', 'Status', 'Due Date', 'Progress %']);
+    for (const t of report.tasks) {
+      rows.push([t.title, t.floor_name_en || '', t.priority, t.status, t.due_date, t.progress_pct]);
+    }
+  }
+
+  return rows.map((r) => r.map(csvCell).join(',')).join('\r\n');
 }
 
 export function generatePdfReportBuffer(report) {

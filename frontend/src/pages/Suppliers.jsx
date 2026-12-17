@@ -1,14 +1,17 @@
 import { useEffect, useState, useCallback } from 'react';
-import { Plus, Edit3, Trash2, Truck } from 'lucide-react';
+import { Plus, Edit3, Trash2, Truck, ClipboardList } from 'lucide-react';
 import { api } from '../services/api';
-import { formatINR } from '../utils/format';
+import { formatINR, formatDateDisplay, todayISO } from '../utils/format';
 import { useLabel } from '../i18n/translations';
 import ConfirmModal from '../components/ConfirmModal';
 import { PageHeader, SectionCard, StatTile, StatusBadge, Button, FormField, Modal, EmptyState } from '../components/ui';
 
-export default function Suppliers({ lang }) {
+const PO_STATUSES = ['Draft', 'Ordered', 'Delivered', 'Cancelled'];
+
+export default function Suppliers({ lang, floors = [], quickSignal, onClearQuickSignal }) {
   const L = useLabel(lang);
   const [suppliers, setSuppliers] = useState([]);
+  const [purchaseOrders, setPurchaseOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -21,6 +24,20 @@ export default function Suppliers({ lang }) {
     category_focus: '',
     notes: '',
   });
+  const [poModalOpen, setPoModalOpen] = useState(false);
+  const [poForm, setPoForm] = useState({
+    supplier_id: '',
+    floor_id: floors?.[0]?.id || '',
+    order_date: todayISO(),
+    expected_date: '',
+    material_name: '',
+    quantity: 1,
+    unit: 'Bags',
+    unit_price: '',
+    status: 'Ordered',
+    notes: '',
+  });
+  const [deletePoTarget, setDeletePoTarget] = useState(null);
   const [err, setErr] = useState('');
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
@@ -28,8 +45,12 @@ export default function Suppliers({ lang }) {
   const loadSuppliers = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await api.getSuppliers();
-      setSuppliers(res.suppliers || []);
+      const [sRes, poRes] = await Promise.all([
+        api.getSuppliers(),
+        api.getPurchaseOrders().catch(() => ({ purchase_orders: [] })),
+      ]);
+      setSuppliers(sRes.suppliers || []);
+      setPurchaseOrders(poRes.purchase_orders || []);
     } catch (e) {
       setErr(e.message);
     } finally {
@@ -40,6 +61,13 @@ export default function Suppliers({ lang }) {
   useEffect(() => {
     loadSuppliers();
   }, [loadSuppliers]);
+
+  useEffect(() => {
+    if (quickSignal === 'add-supplier') {
+      openNew();
+      onClearQuickSignal?.();
+    }
+  }, [quickSignal, onClearQuickSignal]);
 
   const openNew = () => {
     setEditing(null);
@@ -269,6 +297,234 @@ export default function Suppliers({ lang }) {
           await loadSuppliers();
         }}
         onCancel={() => setDeleteTarget(null)}
+      />
+
+      {/* Purchase Orders Section */}
+      <SectionCard
+        title={L('Material Purchase Orders', 'பொருட்கள் கொள்முதல் ஆர்டர்கள்')}
+        subtitle="Track formal material orders, expected delivery dates, and supplier order values"
+        action={
+          <Button
+            size="sm"
+            variant="secondary"
+            onClick={() => {
+              setErr('');
+              setPoForm({
+                supplier_id: suppliers?.[0]?.id ? String(suppliers[0].id) : '',
+                floor_id: floors?.[0]?.id ? String(floors[0].id) : '',
+                order_date: todayISO(),
+                expected_date: '',
+                material_name: '',
+                quantity: 1,
+                unit: 'Bags',
+                unit_price: '',
+                status: 'Ordered',
+                notes: '',
+              });
+              setPoModalOpen(true);
+            }}
+          >
+            <ClipboardList className="h-3.5 w-3.5" /> + New Purchase Order
+          </Button>
+        }
+      >
+        {purchaseOrders.length === 0 ? (
+          <p className="text-xs text-[#6E6E73] py-3">
+            No purchase orders created yet. Click "+ New Purchase Order" to issue a supplier order.
+          </p>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr className="border-b border-[#E5E5EA] bg-[#F5F5F7]/70 uppercase text-[#6E6E73]">
+                  <th className="py-2.5 px-3">PO #</th>
+                  <th className="py-2.5 px-3">Supplier</th>
+                  <th className="py-2.5 px-3">Material & Qty</th>
+                  <th className="py-2.5 px-3">Order Date</th>
+                  <th className="py-2.5 px-3 text-right">Total Value</th>
+                  <th className="py-2.5 px-3">Status</th>
+                  <th className="py-2.5 px-3 text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#F2F2F7] tabular-nums">
+                {purchaseOrders.map((po) => (
+                  <tr key={po.id} className="hover:bg-[#F5F5F7]/50">
+                    <td className="py-2.5 px-3 font-bold text-[#0B162C]">{po.po_number}</td>
+                    <td className="py-2.5 px-3">{po.supplier_name || 'General Vendor'}</td>
+                    <td className="py-2.5 px-3 font-medium">
+                      {po.material_name} ({po.quantity} {po.unit})
+                    </td>
+                    <td className="py-2.5 px-3 text-[#6E6E73]">{formatDateDisplay(po.order_date)}</td>
+                    <td className="py-2.5 px-3 text-right font-semibold">{formatINR(po.total_amount)}</td>
+                    <td className="py-2.5 px-3">
+                      <select
+                        value={po.status}
+                        onChange={async (e) => {
+                          await api.updatePurchaseOrder(po.id, { status: e.target.value });
+                          await loadSuppliers();
+                        }}
+                        className="rounded-lg border border-black/10 bg-white px-2 py-1 text-[11px] font-semibold"
+                      >
+                        {PO_STATUSES.map((st) => (
+                          <option key={st} value={st}>{st}</option>
+                        ))}
+                      </select>
+                    </td>
+                    <td className="py-2.5 px-3 text-right">
+                      <button
+                        type="button"
+                        onClick={() => setDeletePoTarget(po)}
+                        className="rounded-lg p-1 text-red-600 hover:bg-red-50"
+                        title="Delete Purchase Order"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </SectionCard>
+
+      <Modal
+        open={poModalOpen}
+        onClose={() => setPoModalOpen(false)}
+        title="Create Purchase Order"
+        maxWidth="max-w-lg"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setPoModalOpen(false)}>Cancel</Button>
+            <Button type="submit" form="po-form" disabled={saving}>
+              {saving ? 'Creating...' : 'Create Purchase Order'}
+            </Button>
+          </>
+        }
+      >
+        <form
+          id="po-form"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            if (saving) return;
+            setSaving(true);
+            setErr('');
+            try {
+              await api.createPurchaseOrder({
+                ...poForm,
+                supplier_id: poForm.supplier_id ? Number(poForm.supplier_id) : null,
+                floor_id: poForm.floor_id ? Number(poForm.floor_id) : null,
+                quantity: Number(poForm.quantity || 1),
+                unit_price: Number(poForm.unit_price || 0),
+              });
+              setPoModalOpen(false);
+              await loadSuppliers();
+            } catch (e2) {
+              setErr(e2.message);
+            } finally {
+              setSaving(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField label="Supplier">
+              <select
+                value={poForm.supplier_id}
+                onChange={(e) => setPoForm({ ...poForm, supplier_id: e.target.value })}
+                className="apple-input"
+              >
+                <option value="">General Vendor</option>
+                {suppliers.map((s) => (
+                  <option key={s.id} value={s.id}>{s.name}</option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Floor">
+              <select
+                value={poForm.floor_id}
+                onChange={(e) => setPoForm({ ...poForm, floor_id: e.target.value })}
+                className="apple-input"
+              >
+                <option value="">Common</option>
+                {floors.map((f) => (
+                  <option key={f.id} value={f.id}>{f.name_en}</option>
+                ))}
+              </select>
+            </FormField>
+          </div>
+          <FormField label="Material Name" required>
+            <input
+              type="text"
+              required
+              value={poForm.material_name}
+              onChange={(e) => setPoForm({ ...poForm, material_name: e.target.value })}
+              className="apple-input"
+              placeholder="e.g. TMT Steel 12mm Fe550D"
+            />
+          </FormField>
+          <div className="grid grid-cols-3 gap-3">
+            <FormField label="Qty" required>
+              <input
+                type="number"
+                min="0.01"
+                step="any"
+                required
+                value={poForm.quantity}
+                onChange={(e) => setPoForm({ ...poForm, quantity: e.target.value })}
+                className="apple-input"
+              />
+            </FormField>
+            <FormField label="Unit">
+              <input
+                type="text"
+                value={poForm.unit}
+                onChange={(e) => setPoForm({ ...poForm, unit: e.target.value })}
+                className="apple-input"
+              />
+            </FormField>
+            <FormField label="Unit Price (₹)">
+              <input
+                type="number"
+                min="0"
+                step="any"
+                value={poForm.unit_price}
+                onChange={(e) => setPoForm({ ...poForm, unit_price: e.target.value })}
+                className="apple-input"
+              />
+            </FormField>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <FormField label="Order Date">
+              <input
+                type="date"
+                value={poForm.order_date}
+                onChange={(e) => setPoForm({ ...poForm, order_date: e.target.value })}
+                className="apple-input"
+              />
+            </FormField>
+            <FormField label="Expected Delivery">
+              <input
+                type="date"
+                value={poForm.expected_date}
+                onChange={(e) => setPoForm({ ...poForm, expected_date: e.target.value })}
+                className="apple-input"
+              />
+            </FormField>
+          </div>
+        </form>
+      </Modal>
+
+      <ConfirmModal
+        open={Boolean(deletePoTarget)}
+        title="Delete Purchase Order?"
+        message={deletePoTarget ? `Delete PO ${deletePoTarget.po_number}?` : ''}
+        onConfirm={async () => {
+          await api.deletePurchaseOrder(deletePoTarget.id);
+          setDeletePoTarget(null);
+          await loadSuppliers();
+        }}
+        onCancel={() => setDeletePoTarget(null)}
       />
     </div>
   );

@@ -27,11 +27,20 @@ import {
   FileText,
   MessageCircle,
   Bot,
+  DoorOpen,
+  CalendarDays,
+  History,
+  Search,
+  Sun,
+  Moon,
+  Star,
+  Clock,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { TRANSLATIONS } from '../i18n/translations';
 import { formatINRCompact } from '../utils/format';
 import ProjectSwitcher from './ProjectSwitcher';
+import GlobalSearchModal from './GlobalSearchModal';
 
 const ALL_STAFF = ['SUPER_ADMIN', 'PROJECT_ADMIN', 'ENGINEER', 'ACCOUNTANT'];
 const ADMIN_ONLY = ['SUPER_ADMIN', 'PROJECT_ADMIN'];
@@ -53,6 +62,8 @@ const HOUSE_NAV_ITEMS = [
   { id: 'updates', icon: Camera, key: 'updates', shortEn: 'Updates', shortTa: 'புதுப்பு', group: 'site', roles: ENGINEERING_ROLES },
   { id: 'dailyReports', icon: FileText, key: 'dailyReports', shortEn: 'Daily', shortTa: 'தினம்', group: 'site', roles: ENGINEERING_ROLES },
   { id: 'tasks', icon: CalendarClock, key: 'tasks', shortEn: 'Tasks', shortTa: 'பணி', group: 'site', roles: ENGINEERING_ROLES },
+  { id: 'rooms', icon: DoorOpen, key: 'rooms', shortEn: 'Rooms', shortTa: 'அறைகள்', group: 'site', roles: ENGINEERING_ROLES },
+  { id: 'calendar', icon: CalendarDays, key: 'calendar', shortEn: 'Calendar', shortTa: 'நாள்காட்டி', group: 'site', roles: ALL_STAFF },
   { id: 'inspections', icon: ClipboardCheck, key: 'inspections', shortEn: 'Safety', shortTa: 'தரம்', group: 'site', roles: ENGINEERING_ROLES },
   { id: 'inventory', icon: Boxes, key: 'inventory', shortEn: 'Stock', shortTa: 'இருப்பு', group: 'site', roles: ENGINEERING_ROLES },
 
@@ -66,6 +77,7 @@ const HOUSE_NAV_ITEMS = [
   { id: 'advisor', icon: Sparkles, key: 'advisor', shortEn: 'Forecast', shortTa: 'கணிப்பு', group: 'finance', roles: FINANCE_ROLES },
   { id: 'whatsapp', icon: MessageCircle, key: 'whatsapp', shortEn: 'WhatsApp', shortTa: 'WA', group: 'finance', roles: ALL_STAFF },
   { id: 'reports', icon: FileSpreadsheet, key: 'reports', shortEn: 'Reports', shortTa: 'அறிக்கை', group: 'finance', roles: ALL_STAFF },
+  { id: 'activity', icon: History, key: 'activity', shortEn: 'Activity', shortTa: 'வரலாறு', group: 'finance', roles: ADMIN_ONLY },
   { id: 'settings', icon: Settings, key: 'settings', shortEn: 'Settings', shortTa: 'அமைப்பு', group: 'finance', roles: ALL_STAFF },
 ];
 
@@ -77,6 +89,14 @@ export default function Layout({
   project,
   projects = [],
   unreadCount = 0,
+  notifications = [],
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  darkMode = false,
+  onToggleDarkMode,
+  recentTabs = [],
+  favouriteTabs = [],
+  onToggleFavourite,
   onSelectProject,
   onAddNewHouse,
   user,
@@ -85,6 +105,29 @@ export default function Layout({
   children,
 }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const notifRef = useRef(null);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setSearchOpen((v) => !v);
+      }
+    };
+    const onClickOutside = (e) => {
+      if (notifRef.current && !notifRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onClickOutside);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onClickOutside);
+    };
+  }, []);
   const role = user?.role || 'PROJECT_ADMIN';
   const isSuperAdmin = role === 'SUPER_ADMIN' || role === 'admin';
   const canAddExpense = FINANCE_ROLES.includes(role);
@@ -109,35 +152,65 @@ export default function Layout({
     .map((id) => visibleHouseNav.find((n) => n.id === id))
     .filter(Boolean);
 
+  const favSet = new Set(favouriteTabs);
+
+  const searchableNav = [...visiblePortfolioNav, ...visibleHouseNav].map((item) => ({
+    ...item,
+    label: TRANSLATIONS.en.nav[item.key] || item.key,
+    labelTa: TRANSLATIONS.ta.nav[item.key] || '',
+  }));
+
+  const favItems = searchableNav.filter((n) => favSet.has(n.id));
+  const recentItems = recentTabs
+    .map((id) => searchableNav.find((n) => n.id === id))
+    .filter((n) => n && n.id !== activeTab)
+    .slice(0, 4);
+
   const renderSidebarItems = (items, closeOnSelect = false) =>
     items.map((item) => {
       const Icon = item.icon;
       const isActive = activeTab === item.id;
       const sub = getNavSub(item.key);
+      const isFav = favSet.has(item.id);
       return (
-        <button
-          key={item.id}
-          type="button"
-          onClick={() => {
-            onTabChange(item.id);
-            if (closeOnSelect) setMobileMenuOpen(false);
-          }}
-          className={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-all duration-150 ${
-            isActive
-              ? 'bg-[#C8A24D]/18 text-[#F3D88B] border border-[#C8A24D]/35 font-semibold shadow-xs'
-              : 'text-slate-300 hover:bg-white/[0.06] hover:text-white font-medium border border-transparent'
-          }`}
-        >
-          <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#E6C574]' : 'text-slate-400'}`} />
-          <div className="min-w-0">
-            <div className="text-[12.5px] leading-tight truncate">{getNavLabel(item.key)}</div>
-            {sub && (
-              <div className={`text-[10px] truncate ${isActive ? 'text-[#E6C574]/80' : 'text-slate-400/80'}`}>
-                {sub}
-              </div>
-            )}
-          </div>
-        </button>
+        <div key={item.id} className="group flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => {
+              onTabChange(item.id);
+              if (closeOnSelect) setMobileMenuOpen(false);
+            }}
+            className={`flex flex-1 min-w-0 items-center gap-3 rounded-xl px-3 py-2 text-left transition-all duration-150 ${
+              isActive
+                ? 'bg-[#C8A24D]/18 text-[#F3D88B] border border-[#C8A24D]/35 font-semibold shadow-xs'
+                : 'text-slate-300 hover:bg-white/[0.06] hover:text-white font-medium border border-transparent'
+            }`}
+          >
+            <Icon className={`h-4 w-4 shrink-0 ${isActive ? 'text-[#E6C574]' : 'text-slate-400'}`} />
+            <div className="min-w-0 flex-1">
+              <div className="text-[12.5px] leading-tight truncate">{getNavLabel(item.key)}</div>
+              {sub && (
+                <div className={`text-[10px] truncate ${isActive ? 'text-[#E6C574]/80' : 'text-slate-400/80'}`}>
+                  {sub}
+                </div>
+              )}
+            </div>
+          </button>
+          {onToggleFavourite && (
+            <button
+              type="button"
+              onClick={() => onToggleFavourite(item.id)}
+              className={`rounded-lg p-1.5 transition ${
+                isFav
+                  ? 'text-[#E6C574] opacity-100'
+                  : 'text-slate-500 opacity-0 group-hover:opacity-100 hover:text-[#E6C574]'
+              }`}
+              title={isFav ? 'Remove Favourite' : 'Pin to Favourites'}
+            >
+              <Star className={`h-3 w-3 ${isFav ? 'fill-[#E6C574]' : ''}`} />
+            </button>
+          )}
+        </div>
       );
     });
 
@@ -180,6 +253,35 @@ export default function Layout({
         )}
 
         <nav className="flex-1 space-y-4 overflow-y-auto pr-1">
+          {favItems.length > 0 && (
+            <div>
+              <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#E6C574] flex items-center gap-1">
+                <Star className="h-3 w-3 fill-[#E6C574]" /> Favourites
+              </p>
+              <div className="space-y-0.5">{renderSidebarItems(favItems)}</div>
+            </div>
+          )}
+
+          {recentItems.length > 0 && (
+            <div>
+              <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-slate-400 flex items-center gap-1">
+                <Clock className="h-3 w-3" /> Recently Viewed
+              </p>
+              <div className="flex flex-wrap gap-1 px-2">
+                {recentItems.map((r) => (
+                  <button
+                    key={r.id}
+                    type="button"
+                    onClick={() => onTabChange(r.id)}
+                    className="rounded-lg bg-white/[0.06] hover:bg-white/[0.12] px-2 py-1 text-[10.5px] text-slate-200 truncate max-w-[118px]"
+                  >
+                    {r.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <div>
             <p className="px-3 pb-1.5 text-[10px] font-bold uppercase tracking-wider text-[#C8A24D]/80">
               Portfolio ({projects.length})
@@ -262,6 +364,16 @@ export default function Layout({
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
+              onClick={() => setSearchOpen(true)}
+              className="flex h-9 items-center gap-1.5 rounded-xl border border-[#D5DAE4] bg-white px-2.5 sm:px-3 text-xs font-medium text-[#6E6E73] hover:text-[#0B162C] transition"
+              title="Global Search (Ctrl+K)"
+            >
+              <Search className="h-3.5 w-3.5 text-[#C8A24D]" />
+              <span className="hidden md:inline">Search</span>
+              <span className="hidden xl:inline rounded bg-black/[0.05] px-1.5 py-0.5 text-[10px] font-semibold">Ctrl+K</span>
+            </button>
+            <button
+              type="button"
               onClick={() => onTabChange('assistant')}
               className="hidden sm:inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#0B162C] border border-[#C8A24D]/40 px-3 text-xs font-semibold text-[#F3D88B] hover:bg-[#142547] transition"
               title="Ask AI Construction Copilot"
@@ -269,19 +381,91 @@ export default function Layout({
               <Bot className="h-3.5 w-3.5 text-[#E6C574]" />
               <span>AI Copilot</span>
             </button>
-            <button
-              type="button"
-              onClick={() => onTabChange('updates')}
-              className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#D5DAE4] bg-white text-[#0B162C] hover:bg-[#F4F6FA]"
-              title="Updates & Notifications"
-            >
-              <Bell className="h-4 w-4" />
-              {unreadCount > 0 && (
-                <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9.5px] font-bold text-white">
-                  {unreadCount}
-                </span>
+            <div className="relative" ref={notifRef}>
+              <button
+                type="button"
+                onClick={() => setNotifOpen((v) => !v)}
+                className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-[#D5DAE4] bg-white text-[#0B162C] hover:bg-[#F4F6FA]"
+                title="Notifications"
+              >
+                <Bell className="h-4 w-4" />
+                {unreadCount > 0 && (
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#DC2626] px-1 text-[9.5px] font-bold text-white">
+                    {unreadCount}
+                  </span>
+                )}
+              </button>
+              {notifOpen && (
+                <div className="absolute right-0 mt-2 w-80 max-w-[90vw] rounded-2xl bg-white border border-black/[0.08] shadow-2xl z-50 overflow-hidden">
+                  <div className="px-3.5 py-2.5 border-b border-[#F2F2F7] flex items-center justify-between bg-[#FAFAFB]">
+                    <span className="text-xs font-bold text-[#0B162C]">Notifications ({unreadCount} unread)</span>
+                    {unreadCount > 0 && onMarkAllNotificationsRead && (
+                      <button
+                        type="button"
+                        onClick={onMarkAllNotificationsRead}
+                        className="text-[11px] font-semibold text-[#0071E3] hover:underline"
+                      >
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="max-h-64 overflow-y-auto divide-y divide-[#F2F2F7]">
+                    {notifications.length === 0 ? (
+                      <p className="p-4 text-xs text-[#6E6E73] text-center">No recent notifications.</p>
+                    ) : (
+                      notifications.slice(0, 8).map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          onClick={() => {
+                            if (!n.is_read && onMarkNotificationRead) onMarkNotificationRead(n.id);
+                          }}
+                          className={`w-full text-left px-3.5 py-2.5 text-xs transition ${
+                            n.is_read ? 'opacity-70' : 'bg-blue-50/40 font-medium'
+                          }`}
+                        >
+                          <p className="text-[#0B162C] font-semibold truncate">{n.title}</p>
+                          <p className="text-[11px] text-[#6E6E73] line-clamp-2 mt-0.5">{n.message}</p>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                  <div className="px-3.5 py-2 border-t border-[#F2F2F7] flex items-center justify-between bg-[#FAFAFB]">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifOpen(false);
+                        onTabChange('updates');
+                      }}
+                      className="text-[11px] font-semibold text-[#0071E3] hover:underline"
+                    >
+                      Site Updates →
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setNotifOpen(false);
+                        onTabChange('calendar');
+                      }}
+                      className="text-[11px] font-semibold text-[#C8A24D] hover:underline"
+                    >
+                      Payment Alerts →
+                    </button>
+                  </div>
+                </div>
               )}
-            </button>
+            </div>
+            {onToggleDarkMode && (
+              <button
+                type="button"
+                onClick={onToggleDarkMode}
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-[#D5DAE4] bg-white text-[#0B162C] hover:bg-[#F4F6FA]"
+                title={darkMode ? 'Switch to Light Mode' : 'Switch to Dark Mode'}
+                aria-label="Toggle Theme"
+              >
+                {darkMode ? <Sun className="h-4 w-4 text-[#C8A24D]" /> : <Moon className="h-4 w-4" />}
+              </button>
+            )}
             <button
               type="button"
               onClick={() => onTabChange('projects')}
@@ -415,6 +599,13 @@ export default function Layout({
           );
         })}
       </nav>
+
+      <GlobalSearchModal
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        navItems={searchableNav}
+        onNavigate={onTabChange}
+      />
     </div>
   );
 }
